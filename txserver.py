@@ -1950,6 +1950,9 @@ def _mtime(fp: Path) -> str:
 
 def _handle_post(handler, path: str, body: dict) -> bool:
     """The POST routes; ``handle_post`` has checked the host, the token and the body."""
+    if path.startswith("/tx/play/"):            # Play in PCSX2: checkpoints + launch (playtest.py)
+        import playtest
+        return playtest.handle(handler, path, body)
     try:
         if path == "/tx/project":
             p = body.get("path") or ""

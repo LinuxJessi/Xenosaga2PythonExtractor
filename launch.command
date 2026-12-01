@@ -2,7 +2,7 @@
 # Xenosaga II Extractor — macOS double-click launcher.
 # A `.command` file is auto-opened by Terminal when double-clicked in Finder.
 # Make it executable once if needed: `chmod +x launch.command`.
-# The kit needs numpy, fontTools and uharfbuzz (requirements.txt). If the
+# The kit needs numpy, fontTools, uharfbuzz and zstandard (requirements.txt). If the
 # Python found here lacks any of them, the first run makes a private environment
 # in .venv/ beside this file and installs them there; later runs use it.
 set -e
@@ -20,8 +20,8 @@ if [ -z "$PY" ]; then
     read -p "Press Enter to close..."
     exit 1
 fi
-if ! "$PY" -c "import numpy, fontTools, uharfbuzz" >/dev/null 2>&1; then
-    echo "Setting up numpy, fontTools and uharfbuzz (music and new alphabets) in .venv/ ..."
+if ! "$PY" -c "import numpy, fontTools, uharfbuzz, zstandard" >/dev/null 2>&1; then
+    echo "Setting up numpy, fontTools, uharfbuzz and zstandard (music, new alphabets, Play in PCSX2) in .venv/ ..."
     if ! { [ -x .venv/bin/python ] || "${BASE:-$PY}" -m venv .venv; } \
             || ! .venv/bin/python -m pip install --quiet -r requirements.txt; then
         echo "Could not install the requirements automatically. Install them yourself with"

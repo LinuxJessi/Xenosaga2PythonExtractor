@@ -57,12 +57,12 @@ if _missing:
 # The required packages (requirements.txt), collected as in xenosaga2-extractor.spec.
 import importlib.util
 from PyInstaller.utils.hooks import collect_all
-for _pkg in ("numpy", "fontTools", "uharfbuzz"):
+for _pkg in ("numpy", "fontTools", "uharfbuzz", "zstandard"):
     if importlib.util.find_spec(_pkg) is None:
         raise SystemExit(f"{_pkg} is not installed in the build environment: "
                          f"python -m pip install -r requirements.txt")
 EXTRA_DATAS, EXTRA_BINARIES, EXTRA_HIDDEN = [], [], []
-for _pkg in ("fontTools", "uharfbuzz"):
+for _pkg in ("fontTools", "uharfbuzz", "zstandard"):
     _d, _b, _h = collect_all(_pkg)
     EXTRA_DATAS += _d
     EXTRA_BINARIES += _b
@@ -75,7 +75,7 @@ def _analysis(entry):
         pathex=[str(REPO)],
         binaries=EXTRA_BINARIES,
         datas=DATAS + EXTRA_DATAS,
-        hiddenimports=HIDDEN + ["cli", "numpy", "fontTools", "uharfbuzz"] + EXTRA_HIDDEN,
+        hiddenimports=HIDDEN + ["cli", "numpy", "fontTools", "uharfbuzz", "zstandard"] + EXTRA_HIDDEN,
         hookspath=[],
         runtime_hooks=[],
         excludes=["tkinter", "test", "unittest", "pkg_resources", "setuptools"],   # see xenosaga2-extractor.spec

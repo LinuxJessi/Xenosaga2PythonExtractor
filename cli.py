@@ -37,6 +37,7 @@ Usage:
     python cli.py tx-build --project P.json --retail DISC.iso --out TRANSLATED.iso [--overwrite]
     python cli.py tx-selftest --iso DISC1.iso [--scratch DIR]            (the editor against your own disc)
     python cli.py tx-cache [--clear]                                     (where the editor's cache is; delete it)
+    python cli.py tx-play play --iso DISC.iso --built OUT.iso [--row ID]  (see a translated line in PCSX2 at a checkpoint; playtest.py)
     python cli.py self-test
 
 ``dump`` writes OUT/dump/chain0|chain1|chain2/<in-game path>. ARX-compressed
@@ -626,6 +627,16 @@ def cmd_tx_build(args) -> int:
     return 0
 
 
+def cmd_tx_rebase(args) -> int:
+    import txrebase
+    return txrebase.run(args.usa, args.japan, getattr(args, "src", None), args.out)
+
+
+def cmd_tx_audio(args) -> int:
+    import txaudio
+    return txaudio.run(args.base, args.donor, args.out, args.only, args.overwrite)
+
+
 def cmd_tx_catalog(args) -> int:
     import json
 
@@ -655,7 +666,7 @@ SELF_TESTS = ("region", "udf", "font", "toc", "txy", "pngread", "texenc", "texim
               "sniff", "songfx", "spu2synth", "smallfiles", "toolfind", "gui", "dialogue",
               "minidisc", "moviesub", "textcodec", "textpack", "glyphs", "langpack", "statsheet", "exetext",
               "coverage", "txplaceholder", "txscreens", "vif", "gltf", "xhr", "xap", "pxy", "models_sweep", "vuprog", "txbuild", "xtx",
-              "txeditor_page")
+              "txeditor_page", "playtest")
 
 
 def cmd_self_test(args) -> int:
@@ -885,6 +896,26 @@ def main(argv=None) -> int:
     p.add_argument("--overwrite", action="store_true", help="replace --out if it already exists")
     p.set_defaults(func=cmd_tx_build)
 
+    p = sub.add_parser("tx-audio", help="a copy of a disc with the OTHER release's voices and movies: an undub "
+                       "(USA disc or a translation built from it, Japanese voices), or the other way round")
+    p.add_argument("--base", required=True, help="the disc whose text you keep: an original, or one the "
+                                                 "translation editor built (only read)")
+    p.add_argument("--from", dest="donor", required=True,
+                   help="the other release's image of the same disc number: its voices and movies are used (only read)")
+    p.add_argument("--out", required=True, help="disc image to write")
+    p.add_argument("--only", choices=("voices", "movies"), help="swap only the voice files, or only the movies")
+    p.add_argument("--overwrite", action="store_true", help="replace --out if it already exists")
+    p.set_defaults(func=cmd_tx_audio)
+
+    p = sub.add_parser("tx-rebase", help="a project for the JAPANESE disc's language set that carries the USA "
+                       "disc's English, or a translation made on the USA disc (a first step: see "
+                       "docs/TRANSLATION-EDITOR.md); the voices are chosen separately with tx-audio")
+    p.add_argument("--usa", required=True, help="the untouched USA image (only read)")
+    p.add_argument("--japan", required=True, help="the untouched Japanese image of the same disc number (only read)")
+    p.add_argument("--from", dest="src", help="a translation-editor project made for the USA disc")
+    p.add_argument("--out", required=True, help="project file to write, for the Japanese disc")
+    p.set_defaults(func=cmd_tx_rebase)
+
     p = sub.add_parser("tx-catalog", help="every translatable string of a disc as one JSON table (the "
                        "translation editor's catalog)")
     p.add_argument("--iso", required=True, help="an untouched Episode II disc image (only read)")
@@ -902,6 +933,9 @@ def main(argv=None) -> int:
                        "big that is; --clear deletes it (your projects are never in it)")
     p.add_argument("--clear", action="store_true", help="delete the cache's entries")
     p.set_defaults(func=cmd_tx_cache)
+
+    import playtest                         # tx-play: see a line in PCSX2 at a checkpoint (playtest.py)
+    playtest.add_commands(sub)
 
     p = sub.add_parser("self-test", help="run every module's self-test")
     p.set_defaults(func=cmd_self_test)

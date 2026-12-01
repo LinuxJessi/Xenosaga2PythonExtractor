@@ -77,19 +77,19 @@ if _missing:
     raise SystemExit("translation editor modules missing from the checkout: " + ", ".join(_missing))
 
 # The required packages (requirements.txt). numpy is found through the kit's
-# imports; fontTools and uharfbuzz are imported lazily by glyphs.py, so they are
-# collected whole: fontTools loads its table modules by name at run time, and
-# uharfbuzz is a compiled extension.
+# imports; fontTools and uharfbuzz are imported lazily by glyphs.py, and zstandard
+# by playtest.py (PCSX2 save states), so they are collected whole: fontTools loads
+# its table modules by name at run time; uharfbuzz and zstandard are compiled extensions.
 # A package missing from the build environment would leave a bundle that fails
 # only when a translator first uses it, so the build stops here instead.
 import importlib.util
 from PyInstaller.utils.hooks import collect_all
-for _pkg in ("numpy", "fontTools", "uharfbuzz"):
+for _pkg in ("numpy", "fontTools", "uharfbuzz", "zstandard"):
     if importlib.util.find_spec(_pkg) is None:
         raise SystemExit(f"{_pkg} is not installed in the build environment: "
                          f"python -m pip install -r requirements.txt")
 EXTRA_DATAS, EXTRA_BINARIES, EXTRA_HIDDEN = [], [], []
-for _pkg in ("fontTools", "uharfbuzz"):
+for _pkg in ("fontTools", "uharfbuzz", "zstandard"):
     _d, _b, _h = collect_all(_pkg)
     EXTRA_DATAS += _d
     EXTRA_BINARIES += _b
@@ -102,7 +102,7 @@ def _analysis(entry):
         pathex=[str(REPO)],
         binaries=BINARIES + EXTRA_BINARIES,
         datas=DATAS + EXTRA_DATAS,
-        hiddenimports=HIDDEN + ["cli", "numpy", "fontTools", "uharfbuzz"] + EXTRA_HIDDEN,
+        hiddenimports=HIDDEN + ["cli", "numpy", "fontTools", "uharfbuzz", "zstandard"] + EXTRA_HIDDEN,
         hookspath=[],
         runtime_hooks=[],
         # pkg_resources/setuptools: not used by the kit; with Apple's Python 3.9 PyInstaller

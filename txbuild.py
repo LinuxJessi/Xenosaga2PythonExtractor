@@ -1346,7 +1346,9 @@ def _unlock_selftest(iso: str, work: Path, plain_out: Path, plain_summary: dict,
     menu2 = next(r for r in txt.rows(iso) if r["cat"] == "Menus" and not r.get("lock") and not r.get("hide")
                  and r["id"] != menu["id"] and len(r["src"]) > 12 and "$" not in r["src"] and "\n" not in r["src"])
     real_finder = globals()["gate_conflict_rows"]
-    globals()["gate_conflict_rows"] = lambda retail, skip=(): {menu2["id"]: "25\u00b0\u00c9l \u00b15\u00b0C"}
+    # (with an é in it: a line that is nothing but such pairs reads as a developer's Japanese
+    # line, which the encoder and the finder both leave alone)
+    globals()["gate_conflict_rows"] = lambda retail, skip=(): {menu2["id"]: "caf\u00e9 25\u00b0\u00c9l \u00b15\u00b0C"}
     try:
         summary = build(str(pj), iso, str(ko), log=lines.append)
     except BuildError as e:
@@ -1361,7 +1363,7 @@ def _unlock_selftest(iso: str, work: Path, plain_out: Path, plain_summary: dict,
     except tc.TxEncodeError:
         raw2 = b""
     # ° in front of É became its two-byte code (A5 B1); ° in front of C is left as it is
-    if not said.startswith("note: 1 original line") or raw2 != b"25\xa5\xb1\xc9l \xb15\xb0C":
+    if not said.startswith("note: 1 original line") or raw2 != b"caf\xe9 25\xa5\xb1\xc9l \xb15\xb0C":
         fail(f"an original line the new gate would misread was not written again with its two-byte code "
              f"({said[:120]!r}, {back!r})")
     if real_finder(iso) != {}:

@@ -122,6 +122,7 @@ clears the editor's cache. What `browse` writes, folder by folder:
 | **Repaint a texture** | paint over any PNG, give it back, and get a disc copy with your picture in every place the game keeps it | [MODDING](docs/MODDING.md#editing-textures-texture-import) |
 | **Recolour a character** | a quick colour shift of named textures (KOS-MOS's hair, pink), with a before-and-after preview | [MODDING](docs/MODDING.md#recolouring-textures-recolor) |
 | **Translate the game** | every line in one page, checked as you type, built into a playable disc with one button; 382 languages to choose from | [TRANSLATING](docs/TRANSLATING.md) |
+| **See a line in the game** | press ▶ In game on a line: PCSX2 starts on your patched disc at a checkpoint just before that scene (checkpoints are recorded while you play) | [TRANSLATION-EDITOR](docs/TRANSLATION-EDITOR.md#play-in-pcsx2) |
 | **Use a new alphabet** | Arabic, Hindi, Korean, Amharic… drawn into the game's own font; Arabic, Hindi and Amharic seen in the running game | [ALPHABETS](docs/ALPHABETS.md) |
 | **Edit the text by hand** | all the game's text as plain UTF-8 files and back: dialogue, menus, battle names, quests, subtitles, the save prompts | [MODDING](docs/MODDING.md#text-text-export--text-import) |
 | **Read the script in order** | 8,318 lines of dialogue in play order, with speakers and choices; subtitles as `.srt`; a sound file for each spoken line | [DIALOGUE](docs/DIALOGUE.md) |

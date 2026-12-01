@@ -318,6 +318,30 @@ COMMAND_CARDS = {
         "next": "",
         "output": None,
     },
+    "tx-audio": {
+        "group": "text", "title": "Voices of the other release (undub)",
+        "summary": "Makes a copy of a disc with the OTHER release's voices and movies in it. USA disc + "
+                   "Japanese disc = an undub: English text (or your translation) with Japanese voices. It "
+                   "works the other way round too. The text of the disc you keep is not touched.",
+        "needs": "The disc whose text you keep (an original, or one the Translation editor built) and the "
+                 "other release's image of the same disc number.",
+        "makes": "A new disc image (.iso). Neither source is changed.",
+        "next": "Test the new disc image in an emulator such as PCSX2.",
+        "output": ("out", ""),
+    },
+    "tx-rebase": {
+        "group": "text", "title": "Carry a translation over to the Japanese disc (first step)",
+        "summary": "Makes a Translation editor project for the JAPANESE disc out of the USA disc's English, "
+                   "or out of a translation made on the USA disc, for a language whose letters fit the "
+                   "Japanese disc's set better. A first step: on the Japanese disc Latin letters are drawn "
+                   "wide, and battle names, most movie subtitles and program text cannot be carried over "
+                   "yet. The report says how many lines came over.",
+        "needs": "The original USA disc image and the original Japanese image of the same disc number; "
+                 "optionally a project made for the USA disc.",
+        "makes": "A project file (.json) for the Japanese disc. No disc is written.",
+        "next": "Open the Japanese disc in the Translation editor, open this project, then Build.",
+        "output": ("out", ""),
+    },
     "tx-cache": {
         "group": "dev", "title": "The Translation editor's cache",
         "summary": "Says where the Translation editor keeps what it read from your discs (so the next start is "
@@ -483,6 +507,26 @@ COMMAND_HELP = {
                    "and a Korean one that needs the large alphabet. Each is deleted afterwards. On a Mac, with "
                    "the scratch folder on the same APFS volume as the disc image, a test build costs almost no "
                    "space; elsewhere each is a full copy for as long as it is tested.",
+    "tx-audio": "The game's speech is in files of its own: the cutscene and battle voice streams (.adx) and "
+                "the movies (.sfd, video with its sound track). Both releases name them alike; only their "
+                "contents differ. This card copies the disc you choose and replaces every such file that "
+                "differs with the other release's (Episode II Disc 1: 337 voice files and 21 movies, about "
+                "3.4 GB; music and sound effects are the same files and stay). Each replaced file is read "
+                "back and compared with the other disc's before the copy gets its name. A file larger than "
+                "the place of the one it replaces is moved to the end of the image, so the image can be "
+                "larger than the original; an emulator does not mind. The text is not touched: subtitles "
+                "and dialogue stay what the disc you kept says. Seen in the game: the USA disc with the "
+                "Japanese files plays its opening movie, opening scene and first field with the English "
+                "subtitles in place.",
+    "tx-rebase": "Pairs every line of the Japanese disc with its line on the USA disc (the same pairing that "
+                 "shows the Japanese original in the Translation editor) and writes a project for the "
+                 "Japanese disc: each paired line gets the translation your USA-disc project has for it, or "
+                 "the USA disc's English. Letters the Japanese font does not have (accents) are written "
+                 "without the accent. Lines that would not fit their place on the Japanese disc keep their "
+                 "Japanese, and the report counts them by kind. Nothing is written to either disc. Seen in "
+                 "the game: Latin letters are drawn as wide fixed-width letters by the Japanese program, so "
+                 "long lines run off their windows. The voices of a build are a separate choice: see the "
+                 "card above.",
     "tx-cache": "Reading every string of a disc takes a while, so the Translation editor keeps the result, the "
                 "pairing with a Japanese disc, the list of installed fonts and which images it found untouched. "
                 "This card says where (the system's cache folder for your user; set XS2_TX_CACHE to keep it "
@@ -812,7 +856,25 @@ FIELD_HINTS = {
     "tx-selftest.scratch": {"label": "Scratch folder", "pick": "dir", "prefill": "",
                             "help": "Where the test builds are written and deleted again. Leave empty for the "
                                     "system's temporary place."},
+    "tx-audio.base": {"label": "Disc whose text you keep", "pick": "file", "filter": "iso",
+                      "help": "An original disc, or one the Translation editor built. It is only read."},
+    "tx-audio.donor": {"label": "Other release's disc (its voices)", "pick": "file", "filter": "iso",
+                       "help": "The same disc number of the other release. It is only read."},
+    "tx-audio.out": {"label": "Save the new disc as", "pick": "save", "filter": "iso",
+                     "suggest": "undub.iso", "prefill": "{out}/undub.iso"},
+    "tx-audio.only": {"label": "Only", "help": "Leave empty for voices and movies."},
+    "tx-audio.overwrite": {"label": "Replace the file if it exists"},
+    "tx-rebase.usa": {"label": "Original USA disc", "pick": "file", "filter": "iso",
+                      "help": "The untouched USA image. It is only read."},
+    "tx-rebase.japan": {"label": "Original Japanese disc", "pick": "file", "filter": "iso",
+                        "help": "The untouched Japanese image of the same disc number. It is only read."},
+    "tx-rebase.src": {"label": "USA-disc project (optional)", "pick": "file", "filter": "json", "prefill": "",
+                      "help": "A Translation editor project made for the USA disc. Leave empty for English."},
+    "tx-rebase.out": {"label": "Save the project as", "pick": "save", "filter": "json",
+                      "suggest": "Japan set (EN).json", "help": "The project file to write, for the Japanese disc."},
     "tx-cache.clear": {"label": "Delete the cache"},
+    "tx-play.rest": {"label": "Command", "placeholder": "list --iso \"DISC.iso\"   or   play --iso \"DISC.iso\" --built \"PATCHED.iso\" --row ID",
+                     "help": "list, import, checkpoint, record or play, with its options; put paths with spaces in quotes."},
     "exe-import.iso": {"prefill": "", "placeholder": "your latest modified disc image, or the original",
                        "help": "Start from your latest modified disc image, so your earlier edits are kept."},
     "exe-import.text": {"label": "Edited program-text folder", "prefill": "{out}/exe",

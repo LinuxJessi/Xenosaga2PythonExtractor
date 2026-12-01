@@ -1,9 +1,11 @@
-"""txundub.py — a project for the JAPANESE disc that carries another language.
+"""txrebase.py — carry a translation over to the JAPANESE disc's language set.
 
-What players call an "undub": the Japanese release (its voices, its scenes as
-they were made) with the text in English or in any language translated from the
-English. The Japanese disc is the base of the build; this module makes the
-project for it.
+Which disc a translation is BUILT on is a choice of its own: the Japanese
+release's font and code hold a large character set natively, so some target
+languages fit its set better than the USA one, whatever the translator read
+while translating. This module makes a project for the Japanese disc out of the
+text of the USA disc. (It is not an "undub": the voices and movies of a build are
+chosen separately, with ``txaudio``.)
 
 Every line of the Japanese disc that ``txsource`` can pair with a line of the USA
 disc gets that line's text: the translation a USA-disc project has for it
@@ -11,8 +13,8 @@ disc gets that line's text: the translation a USA-disc project has for it
 disc; the result is a project file the editor opens on the Japanese disc, where
 it is checked, completed and built like any other.
 
-    python3 cli.py tx-undub --usa USA.iso --japan JAPAN.iso --out "Undub (EN).json"
-    python3 cli.py tx-undub --usa USA.iso --japan JAPAN.iso --from "My (ES).json" --out "Undub (ES).json"
+    python3 cli.py tx-rebase --usa USA.iso --japan JAPAN.iso --out "Japan set (EN).json"
+    python3 cli.py tx-rebase --usa USA.iso --japan JAPAN.iso --from "My (ES).json" --out "Japan set (ES).json"
 
 What it cannot carry over (the report says how many lines of each):
 
@@ -48,7 +50,7 @@ _PLAIN = {"ß": "ss", "æ": "ae", "Æ": "AE", "ø": "o", "Ø": "O", "¿": "", "�
           "©": "(C)", "®": "", "°": " deg", "×": "x", "÷": "/", "ð": "d", "Ð": "D", "þ": "th", "Þ": "Th"}
 
 
-class UndubError(ValueError):
+class RebaseError(ValueError):
     pass
 
 
@@ -118,16 +120,16 @@ def make(usa_iso: str, japan_iso: str, src_project: Optional[dict] = None,
               "unpaired": {category: visible rows with no twin}}"""
     import txfam_txt as fx
     if txsource.identify_disc(usa_iso) != "usa":
-        raise UndubError(f"{Path(usa_iso).name} is not a USA disc of Xenosaga Episode II")
+        raise RebaseError(f"{Path(usa_iso).name} is not a USA disc of Xenosaga Episode II")
     if txsource.identify_disc(japan_iso) != "jp":
-        raise UndubError(f"{Path(japan_iso).name} is not a Japanese disc of Xenosaga Episode II")
+        raise RebaseError(f"{Path(japan_iso).name} is not a Japanese disc of Xenosaga Episode II")
     tr: Dict[str, str] = {}
     lang = "en"
     if src_project is not None:
         src_project = txproject.normalise(src_project)
         usa_rid = txproject.retail_id(usa_iso)
         if src_project.get("retail_id") and src_project["retail_id"] != usa_rid:
-            raise UndubError("the project given with --from was not made for this USA disc")
+            raise RebaseError("the project given with --from was not made for this USA disc")
         tr = {k: v["text"] for k, v in src_project["translations"].items() if v.get("text")}
         lang = src_project.get("language") or "en"
     log("pairing the two discs (the first time takes a minute or two)")
@@ -136,7 +138,7 @@ def make(usa_iso: str, japan_iso: str, src_project: Optional[dict] = None,
     usa_rows = {r["id"]: r for r in fx.rows(usa_iso)}
     adr = tc.load_fonts(usa_iso)["font0"].adr
     project = txproject.new_project(lang, txproject.retail_id(japan_iso))
-    project["undub"] = {"usa": txproject.retail_id(usa_iso)}
+    project["carried_from"] = {"usa": txproject.retail_id(usa_iso)}
     report = {"rows": 0, "paired": 0, "filled": 0, "from_project": 0, "plain": 0, "refused": {}, "unpaired": {},
               "same": 0, "refused_by_cat": {}}
     import glyphs
@@ -282,14 +284,14 @@ def run(usa: str, japan: str, src: Optional[str], out: str) -> int:
     try:
         sp = txproject.load(str(Path(src).expanduser())) if src else None
         project, report = make(usa, japan, sp)
-    except (UndubError, txproject.ProjectError, txsource.SourceError, OSError) as e:
+    except (RebaseError, txproject.ProjectError, txsource.SourceError, OSError) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 1
     txproject.save(str(outp), project)
     for line in summary(report):
         print(line)
     print(f"wrote {outp}. Open the Japanese disc in the translation editor, then this project; "
-          f"or build it: python cli.py tx-build --project \"{outp}\" --retail JAPAN.iso --out UNDUB.iso")
+          f"or build it: python cli.py tx-build --project \"{outp}\" --retail JAPAN.iso --out OUT.iso")
     return 0
 
 

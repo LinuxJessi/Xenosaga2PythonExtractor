@@ -626,6 +626,103 @@ exactly them:
 A row whose translation equals its original is not an edit: a project that
 only repeats the original builds an image byte-identical to the retail one.
 
+## Play in PCSX2
+
+**▶ In game** (on a line) and **▶ Play in PCSX2…** (in the Build drawer)
+start PCSX2 on the patched disc at a *checkpoint* near the line, so you see
+the translation in the game in a few seconds instead of playing up to it.
+When the project changed since the last build, Build runs first and PCSX2
+starts when it is done (`playtest.py`; `cli.py tx-play`). The same feature as
+the Episode III kit's.
+
+**A place line needs no checkpoint at all.** A place's text is
+`cf\en\scNNNN.sbl` and NNNN is the place number: `Game()` loads a place with
+`mapSceneScriptLoad(gameWork.nextMap, 1)`, which reads `cf\scNNNN.sb` and
+its language file (upstream decomp, `src/main/game_data.c`,
+`src/main/ytachi_test.c`). New Game reaches it from `Title()` (OV02,
+`0xA815F0`, in memory from boot): `TitleGameInit()`, `gameWork.nextMap` =
+7001, return `ONE_OVERLAY + Game` (`0x011D6070`), which `main()` runs. Play
+boots the patched disc and, over PINE while the logos play, writes two
+things: `addiu a0,zero,NNNN` over the instruction in `Game()` that loads
+`gameWork.nextMap` for that call (`0x1D6394`), and over `Title()`'s entry a
+24-instruction stub that does what New Game and the developers' unreachable
+start (title cursor 4) do — font reload, `menuRequestLoad()`,
+`TitleGameInit()`, `nextMap` 7001 (so the story picture and its "press Start"
+wait are skipped) — and returns `ONE_OVERLAY + Game`. The game skips the
+title and starts in the line's place, its scene playing from the beginning;
+the panel says how many lines of the scene come before yours. Once
+`gameWork.mapId` is the place, both are put back, so later place changes and a
+return to the title behave normally. Every line's facts say where Play lands
+for it ("In game"), place groups in the tree carry a ▶, and
+[LOAD-POINTS](LOAD-POINTS.md) lists all 216 load points (place, text file,
+lines, speakers, first line) for planning. Not yet seen running in PCSX2: the mechanism comes from the decomp and the disc bytes (both patched words were checked against the USA executable), and the first live try is still to be done.
+
+**Checkpoints** are PCSX2 save states taken on your own retail disc. They stay
+on your computer, in `PCSX2 checkpoints/<serial>/` next to the retail image
+(one library per disc serial, since the USA and Japan discs often share a
+folder), and are never part of a patch (a state holds the game's code). Three
+ways to make them, all in the **Play** panel:
+
+* **Record while playing.** Turn on PINE in PCSX2 (*Settings → Advanced →
+  Enable PINE*), start the game, press *Record*, and play. The kit saves a
+  checkpoint each time a new place has settled: it watches the place number
+  `gameWork.mapId` at `0x002B5DA8` (the upstream decomp's `gameWork` at
+  0x2B5D90, field +0x18), the number in the place's script names (7001 for the
+  new-game place, 8001 for `cf\sc8001.sb`). It saves through PCSX2's slot 10
+  and copies the file into the library.
+* **Checkpoint now**: one checkpoint, wherever you are.
+* **Import from PCSX2**: the states you saved with PCSX2's own slots (F1) for
+  this game.
+
+**Which checkpoint.** A state holds the game's memory as it was, with the
+retail text that was loaded at that moment, so a state alone never shows a new
+translation. For the line you test, the kit looks for its text file in each
+checkpoint's memory, in the order they were taken, and picks the newest
+checkpoint *without* it that comes right before one *with* it: the place just
+before the scene loads. From there you play on, and the game reads the scene
+from the patched disc. When every checkpoint already has it, the newest is used
+and the new text is swapped in where that is safe (below). When none has seen
+it yet, the newest is used. You can also pick a checkpoint yourself
+(*▶ here*) or boot the patched disc from the start.
+
+**What is brought up to date** in a copy of the checkpoint (the checkpoint
+itself is never changed):
+
+| what | how |
+|---|---|
+| the archive directories `XENOSAGA.00` and `XENOSAGA.10` / `.20` | `xglCdArcInit` reads them at start-up to 0xB00000 and 0xB1A800 and the game finds every file through them for the whole run (upstream decomp, `documentation/architecture/files-and-resources.md`; found there, whole, in every state read); the patched disc's sizes and places are written over them, so a grown file is read whole and from its new place |
+| the boot program | each changed run, where memory still holds the retail bytes |
+| a text file already in memory | the whole file, when memory holds it verbatim with the rest of its last disc sector after it (the loader reads whole sectors) or it is `MainMenu.txd` / `Tutorial.txd` in its fixed buffer (`menuMainTxdBuffer`, 16 KB at 0x6A5BC0; `menuTutorialTxdBuffer`, 8 KB at 0x6A9BC0); else each changed run of the same length whose surroundings are found exactly once. The overlays' strings (OV01/OV02) take the second way |
+
+A place's script `cf\scNNNN.sb` is linked in memory (`mapSceneScriptBuffer`,
+0x3C6DC0), so it is never swapped whole; its language library
+`cf\en\scNNNN.sbl` sits verbatim right behind it, at the next 2,048-byte
+boundary (0x3C75C0 for place 7001, 0x3D35C0 for 8001), so a library that
+still fits its sectors is swapped whole. Whether the running script then reads
+the swapped library correctly was not checked: leaving the place and coming
+back is the sure way.
+
+A file already in memory whose new text is longer and is not one of those is
+left as it was, and the panel says which: leave the area and come back (the
+game then reads it from the patched disc), or record a checkpoint before that
+scene.
+
+**PCSX2 versions.** PCSX2 refuses a state whose format changed between
+versions. The library keeps the version that made each checkpoint and skips the
+others in the automatic choice (they are marked ⚠ in the panel).
+
+**PINE serves one program at a time.** While the kit records, another tool
+that talks to PCSX2 over PINE waits (seen with v2.9.175).
+
+Measured, 2026-11-30, PCSX2 v2.9.175 on macOS, USA Disc 1: three checkpoints
+taken over PINE (the title, the clear-data prompt, place 7001), then Play for
+`txt:0:cf/en/sc8001.sbl:0006` with a French test project: PCSX2 loaded the
+rewritten place-7001 state on the patched copy; memory held the patched
+`XENOSAGA.00` and `MainMenu.txd` (read back over PINE); after skipping the
+movie the game entered place 8001, read the patched `sc8001.sbl` from the disc
+(read back at 0x3D35C0), and the French line was on screen. The recorder then
+saved place 8001 by itself.
+
 ## Files
 
 | File | Role |

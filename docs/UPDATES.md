@@ -1,5 +1,47 @@
 # Updates
 
+## 2026-11-30 (last): undub, seen in a battle, a first step for the Japanese set
+
+* **Undub: `python cli.py tx-audio`.** The voices and movies of a build
+  are a choice of their own. This command copies a disc and puts the OTHER
+  release's voice and movie files into the copy: the USA disc (or a
+  translation built from it) with the Japanese voices, or the other way
+  round. Both releases name these files alike; on Disc 1, 337 voice files
+  and all 21 movies differ (3.4 GB) and are replaced, each read back and
+  compared with the other disc's; music and effects are the same files and
+  stay. The text is not touched. It takes about half a minute.
+  `--only voices` or `--only movies` swaps one kind. Files larger than the
+  place of the ones they replace go to the end of the image, so the image
+  can be larger than a single-layer DVD.
+  **Seen in PCSX2:** USA Disc 1 with the Japanese files plays the opening
+  movie, the opening scene and the first field with the English subtitles
+  in place. Disc 2 was not built: the USA Disc 2 is not on this machine.
+
+* **Large-alphabet mode was played into a battle.** A Korean build with
+  2,350 syllables (second font block in use, 9,738 lines) was played from
+  New Game through the first field into the first battle and its result
+  screen, and the main menu was opened: tutorial and target windows, the
+  attack banner, the SPECIAL list with its explanation, the result's item
+  box, the menu's help lines and item list all show the right letters, and
+  the untranslated English beside them is unchanged. No shop comes that
+  early; none was seen.
+* **A hidden line of the disc no longer stops a large-alphabet build.** With
+  battle text in the project, the build recoded a developer placeholder the
+  player never sees (6 bytes) into 9 and refused the whole build over it.
+  Such lines, and program strings nobody changed, are now written back as
+  they are.
+* **`python cli.py tx-rebase`** makes a project for the JAPANESE disc's
+  language set out of the USA disc's English, or out of a translation made
+  on the USA disc. Which disc a translation is built on is a choice of its
+  own: some languages fit the Japanese set better, whatever the translator
+  read. It pairs the two discs and fills 8,657 of the Japanese disc's
+  11,506 visible lines; the report says what it could not carry (battle
+  names longer than their place, most movie subtitles, program text).
+  **A first step.** Seen in PCSX2: the Japanese program draws Latin letters
+  wide and fixed-width, so lines run off their windows; a line that starts
+  with `$han1;$prop1;` is drawn proportionally and fits. Russian on the
+  Japanese disc is complete and fits.
+
 ## 2026-11-30 (later): the items left open
 
 Self-tests pass. Seen in PCSX2 where it says so.
