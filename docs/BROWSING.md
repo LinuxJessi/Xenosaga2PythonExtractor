@@ -1,7 +1,21 @@
 # A tour of the output
 
-This is what you have after `dump` and `browse`, and where to look first.
-The counts are from the USA discs (Disc 1 and Disc 2 given together).
+This page shows what the kit gives you after it has unpacked your discs, and
+where to look first.
+
+## In short
+
+The kit makes one output folder with three things in it:
+
+* **`browse/`** is the folder for you. It holds the game's pictures as PNG,
+  its 3D models as `.glb` files (a 3D model file that Blender and most 3D apps
+  open), its sounds as WAV, its music, its text and its movies.
+* **`dump/`** is the folder for tools. It holds the game's own files, unpacked
+  but not converted, laid out the way the game finds them.
+* **`manifest.csv`** is a list of every file the kit unpacked, one line each.
+  You can open it in a spreadsheet.
+
+Rule of thumb: **`dump/` is for tools, `browse/` is for people.**
 
 ```
 OUT/
@@ -10,12 +24,102 @@ OUT/
   browse/        the same assets converted to formats your desktop opens
 ```
 
-Rule of thumb: **`dump/` is for tools, `browse/` is for people.** The
-`kind` column of the manifest says what each object is (`sniff.py`); the
-formats behind the kinds are in [FORMATS.md](FORMATS.md) and
-[research/small-files.md](research/small-files.md).
+The counts on this page are from the USA discs, with Disc 1 and Disc 2 given
+together.
 
-## `dump/`: three chains and the code
+## Step by step
+
+1. **In the app:** open the card **Unpack the discs** (step 1 under
+   "Start here"), pick your disc images and an Output folder, and run it. This
+   fills `dump/` and writes `manifest.csv`.
+2. Optionally run **Check the unpacked files** (step 2) with the same folder.
+   It re-checks every file and tells you if anything was lost or damaged.
+3. Run **Convert to files you can open** (step 3) with the same folder. This
+   fills `browse/`.
+
+**From a terminal** the same three steps are:
+
+```sh
+python cli.py dump    --iso "Disc 1.iso" --iso "Disc 2.iso" --out out/ --code   # unpack both discs
+python cli.py verify  --out out/                                                 # optional check
+python cli.py browse  --out out/                                                 # convert for people
+```
+
+`dump` copies every file off the discs; `--code` also copies the game's
+program files. `verify` checks what was unpacked. `browse` converts it.
+
+## Where to look first
+
+* `textures_png/chain0/model/char/pc/`: the party's textures (the painted
+  pictures wrapped around each model).
+* `music/001_milchia.wav`: a song, played the way the PS2 plays it.
+* `scripts/chain0/cf/sc1010.sb.asm` next to
+  `text/chain0/cf/en/sc1010.sbl.txt`: one scene's script and its dialogue.
+* `movies/`: the cutscenes.
+
+## What is in `browse/`
+
+| Folder | Made by | What you get |
+|---|---|---|
+| `models/` | `--kinds models` | every `.pxy` as a `.glb` for Blender (944 on Disc 1, about a minute), with `models.csv` saying for each file whether it had textures and a skeleton, its triangle count and whether every numeric check passed |
+| `textures_png/` | `--kinds textures` | every `.txy` page as named PNGs (`shion00_hair`, `kosmos00_face`): 65,938 from 941 files; texture pages found inside effect files under `_embedded/` |
+| `xtx/` | `xtx` | the 85 UI sheets |
+| `fonts/` | `fonts` | the four glyph sheets of each font + metrics |
+| `text/` | `text` | dialogue banks, menus, subtitles and quest text as UTF-8 |
+| `scripts/` | `scripts` | the 465 scripts disassembled, dialogue inline ([SCRIPTS.md](SCRIPTS.md)) |
+| `audio/` | `audio` | the 3,733 named samples as WAV |
+| `music/` | `music` | the 31 songs: MIDI, SoundFont, WAV ([MUSIC.md](MUSIC.md)) |
+| `images/` | `images` | the `.jpg` files, and the two `.txy` files that are really JPEGs |
+| `movies/` | `movies` | cutscenes, monitor clips and voices through ffmpeg |
+| `code/` | `dump --code` | the executables and IOP modules, for disassemblers |
+| `small/` | `small` | the one-off files below: boot screens, title logos, the save icon, the battle strings, and `small.csv` |
+
+A few words in that table: a "UI sheet" is one of the pictures the menus and
+screens are cut from. A "glyph sheet" is a picture of a font's letters. UTF-8
+is the ordinary text encoding your computer's text editor uses. ffmpeg is a
+free video tool the kit uses for the movies (the app bundles it).
+
+## What is in `dump/`
+
+The game keeps its files inside a few big container files on the disc. The
+kit calls each of these a "chain". Every chain becomes one folder.
+
+* **`chain0/`** is the game itself. It is the same on both discs.
+* **`chain1/`** is Disc 1's movies, cutscene voices and motion.
+* **`chain2/`** is the same for Disc 2.
+
+The `kind` column of the manifest says what each object is (`sniff.py`
+decides this). The formats behind the kinds are described in
+[FORMATS.md](FORMATS.md) and [research/small-files.md](research/small-files.md).
+
+## The small files (`smallfiles.py`)
+
+A handful of one-off files hold things like the boot screens, the title logo
+and the memory card icon. `smallfiles.py` turns them into pictures and tables.
+`browse` runs it as the `small` kind (into `browse/small/`, with `small.csv`
+saying what every side file is). You can also run it directly on the files
+you name:
+
+```sh
+python smallfiles.py OUT/dump/chain0/credit.bin OUT/dump/chain0/carddata.bin \
+    OUT/dump/chain0/yajima/title.bin OUT/dump/chain0/yamamoto/batdat.us --out small/
+```
+
+This decodes the four files you name and writes the results to `small/`.
+
+| File | Becomes |
+|---|---|
+| `credit.bin` | the six boot screens as JPEG: Namco, Monolith Software, CRI Sofdec/ADX, KORG, Dolby Pro Logic II, "Produced by NAMCO" |
+| `yajima/im.bin` | four character key-art screens (JPEG) |
+| `yajima/title.bin`, `title2.bin` | the title logo, "DISC 1" and "DISC 2", as PNG |
+| `carddata.bin` | the save's `icon.sys` (its title) and 3D icon, with the icon texture as PNG |
+| `yajima/synopsis.bin` | its two XTX sheets |
+| `yajima/titlebg2.bin` | the 190 members of the title scene (models, motion, cameras) |
+| `yamamoto/batdat.us` | 1,085 strings (names and descriptions of skills, items, equipment, enemies; battle messages) as CSV |
+
+## Technical details
+
+### `dump/`: three chains and the code
 
 | Area | Comes from | What it holds |
 |---|---|---|
@@ -49,43 +153,3 @@ decompressed; `verify` recompresses them and checks the sha1.
 clips, `en/*.txt` subtitles), `sound/adx/cfevent/` (cutscene voice and
 music streams), `motion/cfevent/` (cutscene motion) and a 16 MiB file of
 zeros, `16m.bin`.
-
-## `browse/`
-
-| Folder | Made by | What you get |
-|---|---|---|
-| `models/` | `--kinds models` | every `.pxy` as a `.glb` for Blender (944 on Disc 1, about a minute), with `models.csv` saying for each file whether it had textures and a skeleton, its triangle count and whether every numeric check passed |
-| `textures_png/` | `--kinds textures` | every `.txy` page as named PNGs (`shion00_hair`, `kosmos00_face`): 65,938 from 941 files; texture pages found inside effect files under `_embedded/` |
-| `xtx/` | `xtx` | the 85 UI sheets |
-| `fonts/` | `fonts` | the four glyph sheets of each font + metrics |
-| `text/` | `text` | dialogue banks, menus, subtitles and quest text as UTF-8 |
-| `scripts/` | `scripts` | the 465 scripts disassembled, dialogue inline ([SCRIPTS.md](SCRIPTS.md)) |
-| `audio/` | `audio` | the 3,733 named samples as WAV |
-| `music/` | `music` | the 31 songs: MIDI, SoundFont, WAV ([MUSIC.md](MUSIC.md)) |
-| `images/` | `images` | the `.jpg` files, and the two `.txy` files that are really JPEGs |
-| `movies/` | `movies` | cutscenes, monitor clips and voices through ffmpeg |
-| `code/` | `dump --code` | the executables and IOP modules, for disassemblers |
-
-Where to look first: `textures_png/chain0/model/char/pc/` (the party),
-`music/001_milchia.wav`, `scripts/chain0/cf/sc1010.sb.asm` next to
-`text/chain0/cf/en/sc1010.sbl.txt`, and the cutscenes in `movies/`.
-
-## The small files (`smallfiles.py`)
-
-The one-off files are decoded by `smallfiles.py` (a `browse` kind once it
-is wired in; until then run it directly):
-
-```sh
-python smallfiles.py OUT/dump/chain0/credit.bin OUT/dump/chain0/carddata.bin \
-    OUT/dump/chain0/yajima/title.bin OUT/dump/chain0/yamamoto/batdat.us --out small/
-```
-
-| File | Becomes |
-|---|---|
-| `credit.bin` | the six boot screens as JPEG: Namco, Monolith Software, CRI Sofdec/ADX, KORG, Dolby Pro Logic II, "Produced by NAMCO" |
-| `yajima/im.bin` | four character key-art screens (JPEG) |
-| `yajima/title.bin`, `title2.bin` | the title logo, "DISC 1" and "DISC 2", as PNG |
-| `carddata.bin` | the save's `icon.sys` (its title) and 3D icon, with the icon texture as PNG |
-| `yajima/synopsis.bin` | its two XTX sheets |
-| `yajima/titlebg2.bin` | the 190 members of the title scene (models, motion, cameras) |
-| `yamamoto/batdat.us` | 1,085 strings (names and descriptions of skills, items, equipment, enemies; battle messages) as CSV |

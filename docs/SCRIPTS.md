@@ -1,5 +1,75 @@
 # The scene scripts: how Episode II's script machine works
 
+This page explains the scripts that run Episode II's scenes, field events
+and enemy behaviour in battle, and how to read the kit's readable version of
+them. It is for the curious and for people writing tools; you do not need it
+to translate or mod the game.
+
+## In short
+
+* Every scene, every field map's events and every enemy group's battle
+  behaviour is a small program, called a script (`.sb` files). The game runs
+  them on a little machine of its own, built into its program.
+* Each scene's dialogue sits next to its script in a text bank (`.sbl`).
+* The kit turns every script into a readable listing (`.asm`), with the
+  dialogue shown inline where it is used. There are 465 scripts on the USA
+  discs, and all of them read without a problem.
+* The scripts call the game's own functions by name (`talk.msgDtl` shows a
+  text box, `bat.msgPut` a battle line), so a listing is easier to follow
+  than you might expect.
+* Reading only: the kit cannot yet turn an edited listing back into a
+  script. To change dialogue, edit the text with `text-export`
+  ([MODDING.md](MODDING.md#text-text-export--text-import)).
+
+## Step by step
+
+1. **In the app:** **Read one scene script** (under "For developers") shows
+   one script with its dialogue. **Convert to files you can open** writes
+   all of them into `browse/scripts/`. **Survey the game functions scripts
+   call** lists every game function the scripts use.
+2. Open a listing in any text editor. A good first one is
+   `scripts/chain0/cf/sc1010.sb.asm`, the first save point, next to its
+   text in `text/chain0/cf/en/sc1010.sbl.txt`.
+
+**From a terminal:**
+
+```sh
+python cli.py sb --iso "Disc 1.iso" --path 'cf\sc1010.sb'     # one script, dialogue inline
+python cli.py browse --out OUT --kinds scripts                  # all 465, as OUT/browse/scripts/**/*.asm
+python sb.py --self-test
+```
+
+The first line prints one script with its dialogue. The second writes all
+465 listings. The third runs the script reader's own checks.
+
+To read the whole script as a play, with speakers and in play order, use
+`dialogue` instead ([DIALOGUE.md](DIALOGUE.md)).
+
+## How to read a listing, in plain words
+
+* Each line is one instruction: an address, the instruction's name, and what
+  it works on.
+* The game's machine works with a stack: instructions push values onto a
+  pile, and a call to a game function takes its arguments off the pile.
+  So the text and numbers a function uses appear on the lines just before
+  the call.
+* Labels such as `locater:` are the script's own entry point names.
+  Labels written `L_xxxx` are places the kit had to name by address.
+* `gN` is a variable the whole script shares, `lN` one that belongs to the
+  current routine.
+
+## Good to know / Limits
+
+* What each argument of each game function means is not written down yet;
+  only the names (from the game's own tables) and the types are known.
+* There is no assembler: listings are for reading.
+* The Japanese discs and the *Xenosaga Freaks* demo keep their text inside
+  the script itself instead of a separate bank. The kit reads both forms.
+
+## Technical details
+
+### Background
+
 Episode I scripted its scenes in Java. Episode II threw that out and wrote a
 small stack machine of its own, and every scene, every field map's events
 and every enemy group's battle thinking runs on it. This page is the
@@ -10,13 +80,7 @@ disassembly of it.
 Arabic, Hindi and other alphabets. In this kit that page is
 [ALPHABETS.md](ALPHABETS.md).)
 
-```sh
-python cli.py sb --iso "Disc 1.iso" --path 'cf\sc1010.sb'     # one script, dialogue inline
-python cli.py browse --out OUT --kinds scripts                  # all 465, as OUT/browse/scripts/**/*.asm
-python sb.py --self-test
-```
-
-## Where the scripts are
+### Where the scripts are
 
 | Files | Count | Source name in the file | What they are |
 |---|---|---|---|
@@ -29,7 +93,7 @@ wrote it: 209 scenes are Nakahara's, 55 Koji's, 43 Fuji's, 23 Yonesaka's,
 problem: 2,609,696 instructions, every jump, switch case, code address and
 entry point landing on an instruction, every global slot in range.
 
-## The file
+### The file
 
 ```
 +0x00 "SB  "   +0x04 u32 1   +0x08 u32 ?   +0x0C u32 entries   +0x10 u32 imports
@@ -50,7 +114,7 @@ to the end they are NUL-terminated strings.
 Code is a stream of 16-bit words; an operand is the 32-bit value in the two
 words after the opcode. Code addresses count 16-bit words.
 
-## The machine (OV01)
+### The machine (OV01)
 
 The interpreter is in the battle/field overlay `OV01.OVL`. One handler per
 opcode, in a 46-entry table at `0xab5fc0`; instruction lengths in a 46-byte
@@ -73,7 +137,7 @@ starting values and, once loaded, their storage. The 465 scripts carry
 (positions, parameters, lists of records) as much as variables. Locals and
 arguments are stack slots relative to the frame pointer.
 
-## The instructions
+### The instructions
 
 | Op | Name | Length | Does |
 |---|---|---|---|
@@ -102,7 +166,7 @@ arguments are stack slots relative to the frame pointer.
 | 28-2d | push1 … push6 | 1 | push the constant |
 | 02 / 05 | line / mark | 3 | never used on the disc |
 
-### Four pushes, one handler
+#### Four pushes, one handler
 
 Opcodes 03, 04, 06 and 07 have byte-identical handlers in OV01: each pushes
 its 32-bit operand. The compiler chose the opcode by the kind of literal,
@@ -118,7 +182,7 @@ and the scripts show the split without exception:
 The listing prints them as `pushaddr g12`, `push -1`, `pushtext text#4`
 (with the line from the `.sbl`), and `pushcode L_7875` (a label).
 
-### Calling the game
+#### Calling the game
 
 `native` takes `class << 16 | index`; the script's import table names it
 (`camera.SetPers`, `talk.msgDtl`, `runtime.mapChange`). The game registers
@@ -158,7 +222,7 @@ Types 2 and 6 never appear. The two `push0` encodings run the same handler;
 the compiler uses 0x27 only right after 0x26 (48,363 times), as the type
 of an omitted argument, so `push0 push0` reads as "no argument here".
 
-### Text references
+#### Text references
 
 `FUN_00a9f238` takes a type-3 value, checks `(v & 0xF00000) == 0x200000`,
 and reads the string from a structure at the address stored in script
@@ -168,7 +232,7 @@ the loader puts the bank's address there. This is why a translation never
 touches the scripts: a line is a number into the `.sbl`, and the `.sbl` is
 rebuilt on its own (`text-export` / `text-import`).
 
-### Calls, threads, messages
+#### Calls, threads, messages
 
 `enter` pushes a frame header and `call` fills in its return slot, so a
 call site is `enter`, the arguments, `call L_xxxx`; `ret`/`retv` restore
@@ -177,7 +241,7 @@ and handlers; `waitfor` blocks until the thread or event named by the popped
 value is done (`FUN_00a9d2a8`), `send` copies a 16-byte message to a target
 and `recv` collects one if any is waiting, pushing 1 or 0.
 
-## Reading a listing
+### Reading a listing
 
 ```
 ; source nakahara\sc1010
@@ -194,7 +258,7 @@ Labels are entry names where the file has them and `L_xxxx` (word address)
 elsewhere; `gN` is a global slot, `lN` a local; `; type …` marks the type
 half of an argument pair.
 
-### The older form: the demo on *Xenosaga Freaks*
+#### The older form: the demo on *Xenosaga Freaks*
 
 *Xenosaga Freaks* (SLPS_253.53, 2004) carries a Japanese Episode II demo
 whose chain sits in `EXP\` (3,612 entries). Its 135 scripts have the same
@@ -216,7 +280,7 @@ header version, opcodes and tables, with two differences (2026-11-05):
 
 Four demo headers leave the source-name word at 0.
 
-### Japanese retail (SLPS_253.68 / SLPS_253.69)
+#### Japanese retail (SLPS_253.68 / SLPS_253.69)
 
 The Japanese discs are built like the demo: no `.sbl`, no `en\` folders, all
 592 scripts (356 `cf\`, 120 `model\map\`, 116 `yamamoto\think\`) with
@@ -238,13 +302,38 @@ slot before the pool whose value is the start of a pool string):
 | all strings (`text-export`) | 17,225 | 3,999 |
 | pool strings neither reaches | 0 | 0 |
 
-`text-export` writes both kinds (`### @0xOFFSET max N bytes`, with `table`
-after the ones only a slot reaches); `text-import` writes a changed string
-back in place, same length or shorter, and refuses a longer one. Growing a
-string would mean moving the pool and rewriting every pushtext operand *and*
-every pointer slot; the kit does not do that.
+`text-export` writes both kinds. A string that fits its place is written
+back there, NUL-padded. On the Japan build a longer one may move
+(2026-11-21, `sb.rewrite_inline`), where the loader's room is known (scene
+scripts `cf\*.sb`: the 0x20000-byte scene buffer at SLPS_253.68 0x3C28C0,
+the same layout as USA; maps `model\map\*.bin`: the 0x12000 block):
 
-## Native signatures
+* only a string that pushtext instructions alone name moves. An offset any
+  variable slot holds as its initial value keeps its place: a slot cannot
+  be told from an integer, so rewriting one would be a guess. Such strings
+  export as `### @0xOFFSET max N bytes` (N = the room up to the next known
+  string), the movable ones as `### @0xOFFSET N bytes, may grow`;
+* the longer string is appended to a grow area at the end of the globals,
+  every pushtext that named it is pointed at the new copy, and the old bytes
+  stay where they were, unreferenced. The globals grow, so the entry table,
+  the import table and the source name move by the same amount (their
+  header offsets with them; their contents are relative). The pool start
+  (+0x1C) and the code length do not change;
+* the grow area ends with a trailer (`u32 area start, u32 count`, then the
+  16-byte `GROW_MAGIC`) after a table of `{original offset, offset now}`
+  pairs. It is found from the end of the globals and checked for shape, and
+  `text-export` lists a moved string under its original offset, so row ids
+  and exported keys stay the same after a build;
+* not handled, and not seen on the retail discs: a script that reaches one
+  string by arithmetic on another string's offset.
+
+Seen in the running game: 22 longer lines in `cf\sc8001.sb` (the first
+cutscene after New Game on Japan Disc 1), the file moved past its slot to
+the end of the image; every line showed and the scene ran on to the next
+one (PCSX2 2.9.175, 2026-11-21). The other scripts (`yamamoto\think\*`
+and the like) have no known loader room, so their strings stay in place.
+
+### Native signatures
 
 `cli.py natives` reads the (value, type) pairs before every `native` call and
 lists each native with its call count and the type signatures seen, e.g.
@@ -253,7 +342,7 @@ int, int, int)`. Retail, both discs: 227 natives, 202,949 calls; the demo:
 159 natives. With `--out` it also writes a listing per script and, for the
 demo, `strings.tsv`.
 
-## Open
+### Open
 
 * The meaning of each native's arguments: the names are free (the game's
   own tables) and the types are listed (`natives`), but what each argument

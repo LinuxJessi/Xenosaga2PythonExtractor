@@ -325,6 +325,10 @@ def room(data: bytes) -> int:
     return -packed_size(data) % BOUNDARY
 
 
+def _bytes(n: int) -> str:
+    return f"{n} byte" + ("" if n == 1 else "s")
+
+
 def check_edit(old: bytes, new: bytes, limits: Optional[Limits] = None,
                measure: Optional[Callable[[], Callable[[bytes], int]]] = None) -> Optional[str]:
     """None when ``new`` may replace the retail ``old``; else the reason it may not.
@@ -365,11 +369,12 @@ def check_edit(old: bytes, new: bytes, limits: Optional[Limits] = None,
                                 f"the widest retail line on this disc is {limits.line_width}." + note)
     limit = (a + BOUNDARY - 1) // BOUNDARY * BOUNDARY
     if b > limit:
-        return (f"the displayed text packs to {b} bytes, the original to {a}; it may grow to {limit} "
-                f"({limit - a} more bytes), the next 64-byte boundary, and this is {b - limit} past it. "
-                f"The movie player keeps the packed cues at the start of the video decoder's memory "
-                f"block; a longer line broke playback in the running game (docs/MODDING.md). "
-                f"Comment lines (';') are not counted")
+        return (f"the subtitles of this movie can be only {_bytes(limit - a)} longer in total than the "
+                f"original, and with this text they are {_bytes(b - a)} longer: {b - limit} too many. "
+                f"Shorten this line or another line of the same movie. (The room is what is left to the "
+                f"next 64-byte step of the movie's packed subtitles, {a} bytes now. It is a cautious "
+                f"limit: a much longer line broke playback in the running game, docs/MODDING.md. "
+                f"Comment lines (';') do not count)")
     return None
 
 
@@ -415,7 +420,8 @@ def self_test() -> int:
     r = room(src)
     check(check_edit(src, src.replace(b"Hello", b"Hello" + b"!" * r)) is None, "text may grow up to the 64-byte boundary")
     msg = check_edit(src, src.replace(b"Hello", b"Hello" + b"!" * (r + 1)))
-    check(msg is not None and "1 past it" in msg and "64-byte" in msg, "one byte past the boundary is refused, with the reason")
+    check(msg is not None and "1 too many" in msg and "64-byte" in msg and f"only {_bytes(r)} longer" in msg
+          and "another line of the same movie" in msg, "one byte past the boundary is refused, with the reason")
     check(check_edit(src, src.replace(b"Hello", b"He")) is None, "shorter text is accepted")
     check("not closed inside the file" in (check_edit(src, src.replace(b"end\n;trailer\n", b"")) or ""),
           "a list without its end line is refused")

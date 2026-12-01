@@ -15,6 +15,7 @@ Episode-II-specific code is at the end: the ``descriptor`` scan of the
 boot executable (see FORMATS.md, "UI sheet palettes").
 
     python xtx.py FILE.xtx OUT.png
+    python xtx.py --self-test
 """
 from __future__ import annotations
 
@@ -291,21 +292,176 @@ def _candidate_score(idx: bytearray, W: int, H: int, pal: list[bytes]) -> float:
     return ratio + max(0.0, 0.95 - opq) * 2.0
 
 
+# ---- .lex materials (Episode I models) --------------------------------
+#
+# Episode II has no .lex on any disc (USA Disc 1, Japan Discs 1 and 2: 0
+# of 8,838 / Japan TOC entries; its models are .pxy + .txy + .xhr), and
+# no caller in this kit passes ``lex`` to ``decode_xtx``. The lex-bound
+# paths are kept so the decoder stays Episode I's, and they work on an
+# Episode I .lex: the material walk below is the materials-only part of
+# Xenosaga1PythonExtractor/lex.py (``_uv_rect``, ``_material`` and the VIF
+# loop of ``parse_lex``, 2026-11-26; that in turn re-implements Lakuwu's
+# xenotool ``lex_file.h`` / ``xeno_lex.c`` notes), with the vertex decode
+# left out. Episode I's kit imported it as ``import lex``, a module this
+# kit does not have.
+
+class _LexMat(tuple):
+    """(umin, umax, vmin, vmax, pal, pal2, has_texture, uv_type, psm, color)
+    — the fields of Episode I's ``lex.LexMaterial``, compared the same way
+    (all of them, colour included)."""
+    __slots__ = ()
+    umin = property(lambda s: s[0])
+    umax = property(lambda s: s[1])
+    vmin = property(lambda s: s[2])
+    vmax = property(lambda s: s[3])
+    pal = property(lambda s: s[4])
+    pal2 = property(lambda s: s[5])
+    has_texture = property(lambda s: s[6])
+    uv_type = property(lambda s: s[7])
+    psm = property(lambda s: s[8])
+
+    @property
+    def true_color(self) -> bool:
+        # CT32 with no CLUT: the palette byte alone is not enough (a PSMT8
+        # material whose CLUT sits at CBP 2040-2047 also has 0xFF)
+        return self.pal == 0xFF and self.psm == 0
+
+
+def _lex_uv_rect(uvinfo: bytes) -> tuple[int, int, int, int, bool]:
+    """GS CLAMP_1 value -> the material's rect (Episode I lex.py _uv_rect)."""
+    t, b = uvinfo[0], uvinfo[1:16]
+    if t == 0x00:
+        return 0, 0, 0, 0, False
+    if t == 0x7F:                        # eyelash materials: a 32x32 sheet
+        umin = b[1] * 4
+        vmin = (b[4] & 0xF) * 64 + (b[3] >> 7) * 32
+        return umin, umin + 32, vmin, vmin + 32, True
+    v = int.from_bytes(uvinfo[:8], "little")
+
+    def axis(mode: int, lo: int, hi: int) -> tuple[int, int]:
+        if mode == 3:                    # REGION_REPEAT: lo = mask, hi = fixed bits
+            return hi, hi + (1 << lo.bit_length())
+        if mode == 2:                    # REGION_CLAMP
+            return lo, hi + 1
+        return 0, 0
+    umin, umax = axis(v & 3, (v >> 4) & 0x3FF, (v >> 14) & 0x3FF)
+    vmin, vmax = axis((v >> 2) & 3, (v >> 24) & 0x3FF, (v >> 34) & 0x3FF)
+    return umin, umax, vmin, vmax, True
+
+
+def _lex_material(uvinfo: bytes, palinfo: bytes, color: bytes) -> _LexMat:
+    umin, umax, vmin, vmax, has = _lex_uv_rect(uvinfo)
+    col = struct.unpack("<12f", color) if len(color) == 48 else ()
+    psm = ((palinfo[2] >> 4) | ((palinfo[3] & 3) << 4)) if len(palinfo) > 3 else 0
+    return _LexMat((umin, umax, vmin, vmax, palinfo[5], palinfo[4], has,
+                    uvinfo[0], psm, col))
+
+
+def _lex_batch_ok(sizes: list[int], n: int, vfmt: int) -> bool:
+    """Whether Episode I's ``_emit_batch`` takes this MSCNT batch (``sizes``:
+    the byte length of each upload) — where it raises, ``parse_lex`` stops
+    reading that mesh, and later material blocks of the mesh are not used."""
+    one_upload = len(sizes) == 1 and sizes[0] >= n * 48
+    if vfmt == 0x80 or (vfmt in (0x10, 0x30) and one_upload):
+        if len(sizes) == 1:
+            pos, col = min(sizes[0], n * 32), max(0, min(sizes[0] - n * 32, n * 16))
+        else:
+            pos, col = sizes[0], sizes[1]
+        return pos >= n * 32 and col >= n * 16
+    if vfmt in (0x10, 0x30):
+        return len(sizes) >= 3 and sizes[0] >= n * 16 and sizes[1] >= n * 4
+    return False
+
+
+def _lex_parse_materials(data: bytes) -> list[_LexMat]:
+    """Every distinct material of a .lex in first-use order: the mesh-header
+    ones and the 0x40-tagged blocks spliced into the VIF streams — the
+    ``materials`` list of Episode I's ``parse_lex``. Raises ValueError where
+    that raises LexError on the whole file; a bad stream stops that mesh."""
+    if data[:4] != b"lex\0" or len(data) < 0xB0:
+        raise ValueError("not a lex file")
+    (nmesh,) = struct.unpack_from("<I", data, 0x44)
+    if not (0 <= nmesh <= 8192) or 0xB0 + 4 * nmesh > len(data):
+        raise ValueError("implausible mesh count")
+    mats: list[_LexMat] = []
+    seen: set = set()
+
+    def add(m: _LexMat) -> None:
+        if m not in seen:
+            seen.add(m)
+            mats.append(m)
+
+    for mi in range(nmesh):
+        (a,) = struct.unpack_from("<I", data, 0xB0 + 4 * mi)
+        if a + 0x190 > len(data):
+            continue
+        doff, dlen = struct.unpack_from("<2I", data, a + 0x24)
+        vfmt = data[a + 0xC0] & 0xF0
+        color = data[a + 0xD0:a + 0x100]
+        add(_lex_material(data[a + 0x130:a + 0x140], data[a + 0x120:a + 0x130], color))
+        p, end = a + doff, min(len(data), a + doff + dlen)
+        sizes: list[int] = []                          # uploads of the batch
+        first_vaddr, count = -1, 0
+        try:
+            while p + 4 <= end:
+                imm, num, cmd = struct.unpack_from("<HBB", data, p)
+                p += 4
+                if cmd in (0x00, 0x01):                # NOP, STCYCL
+                    continue
+                if cmd == 0x17:                        # MSCNT: run the batch
+                    if sizes and count and first_vaddr == 0 \
+                            and not _lex_batch_ok(sizes, count, vfmt):
+                        break
+                    sizes, first_vaddr, count = [], -1, 0
+                    continue
+                if cmd == 0x20:                        # STMASK
+                    p += 4
+                    continue
+                if not 0x60 <= cmd < 0x80:             # not an UNPACK
+                    break
+                utype = cmd & 0xF
+                comps, cbytes = (utype >> 2) + 1, (4, 2, 1, 0)[utype & 3]
+                if cbytes == 0:
+                    break
+                vaddr = imm & 0x3FF
+                if vaddr == 0:
+                    hdr = data[p:p + 16]
+                    p += 16
+                    num -= 1
+                    if hdr[5] == 0x40:                 # material block
+                        size = num * comps * cbytes
+                        blk = data[p:p + size]
+                        p += size
+                        if size in (128, 64):
+                            color = blk[64:112] if size == 128 else color
+                            add(_lex_material(blk[16:32], blk[32:48], color))
+                        continue
+                    if hdr[5] != 0:
+                        break
+                    count = hdr[0]
+                size = (num * comps * cbytes + 3) & ~3
+                if not sizes:
+                    first_vaddr = vaddr
+                sizes.append(max(0, min(size, len(data) - p)))
+                p += size
+        except struct.error:               # a short stream ends the mesh
+            pass
+    return mats
+
+
 def lex_materials(lex: bytes) -> list[tuple[int, int, int, int, int, int]]:
     """(palx, paly, umin, umax, vmin, vmax) per material of a .lex model —
     the mesh-header materials AND the material blocks spliced into the VIF
-    vertex streams (``lex.parse_lex``; a mesh switches material mid-stream:
-    Cherenkov's jacket mesh draws its sleeves from a second palette that
-    only the in-stream block names). True-colour materials (pal 0xFF) are
-    skipped — they have no palette. Falls back to the header-only read if
-    the stream parse fails."""
+    vertex streams (a mesh switches material mid-stream: Cherenkov's jacket
+    mesh draws its sleeves from a second palette that only the in-stream
+    block names). True-colour materials (pal 0xFF) are skipped — they have
+    no palette. Falls back to the header-only read if the stream parse
+    fails."""
     if lex[:4] != b"lex\x00" or len(lex) < 0xB0:
         return []
     try:
-        import lex as lexmod
-        model = lexmod.parse_lex(lex)
         mats = []
-        for m in model.materials:
+        for m in _lex_parse_materials(lex):
             if not m.has_texture or m.true_color:
                 continue
             pal_hi, pal_lo = m.pal >> 4, m.pal & 0xF
@@ -319,24 +475,26 @@ def lex_materials(lex: bytes) -> list[tuple[int, int, int, int, int, int]]:
     return _lex_header_materials(lex)
 
 
-def lex_truecolor_rects(lex: bytes) -> list[tuple[int, int, int, int]]:
-    """(umin, umax, vmin, vmax) in CANVAS pixels of every true-colour
-    (pal 0xFF) material of a .lex — regions stored as raw CT32 on the
-    canvas (hair sheets), to be drawn as such instead of through a palette."""
+def lex_truecolor_rects(lex: bytes) -> list[tuple[int, int, int, int, bool]]:
+    """(umin, umax, vmin, vmax, is_lash) in CANVAS pixels of every
+    true-colour (pal 0xFF) material of a .lex — regions stored as raw CT32
+    on the canvas (hair sheets), to be drawn as such instead of through a
+    palette."""
     if lex[:4] != b"lex\x00":
         return []
     try:
-        import lex as lexmod
-        model = lexmod.parse_lex(lex)
+        materials = _lex_parse_materials(lex)
     except Exception:
         return []
-    # only the 0xFF UV encoding (canvas-coordinate rects: the character
-    # hair sheets); the 0x0A family used by map models gives texel-space
-    # rects that mis-scale here (MC_SYU01's skyline became noise), and the
-    # 0x7F eyelash sheets are 4bpp, not CT32
-    return [(m.umin, m.umax, m.vmin, m.vmax, m.uv_type == 0x7F) for m in model.materials
-            if m.true_color and m.has_texture and m.umax > m.umin
-            and m.uv_type in (0xFF, 0x7F)]
+    # every material that is true colour (TEX0 PSM 0 with no CLUT): its rect
+    # is in canvas coordinates whichever CLAMP mode it uses. The map rects
+    # that used to mis-scale here (MC_SYU01's skyline became noise) were
+    # PSMT8 materials with a CLUT at CBP 2040-2047, palette byte 0xFF too;
+    # ``true_color`` tells them apart by PSM. 0x7F eyelash sheets are flagged
+    # (an alpha strip). This is Episode I's current rule (browse.py,
+    # 2026-11-26); the copy made on 2026-11-05 still filtered on the UV type.
+    return [(m.umin, m.umax, m.vmin, m.vmax, m.uv_type == 0x7F) for m in materials
+            if m.true_color and m.has_texture and m.umax > m.umin]
 
 
 def _lex_header_materials(lex: bytes) -> list[tuple[int, int, int, int, int, int]]:
@@ -1017,7 +1175,95 @@ def decode(data: bytes) -> Optional[tuple]:
     return W, H, bytes(out), "ct32"
 
 
+def _test_lex(batch_vfmt: Optional[int] = None) -> bytes:
+    """A one-mesh .lex: a paletted header material (PSMT8, pal 0x12, pal2
+    0x80, REGION_CLAMP 0..63 x 0..31) and, spliced into the VIF stream, a
+    true-colour material block (pal 0xFF, CT32, REGION_REPEAT u 128..143,
+    v 64..79). With ``batch_vfmt``, a 3-vertex batch in that vertex format
+    comes before the material block."""
+    def clamp(mu, mv, minu, maxu, minv, maxv):
+        v = mu | mv << 2 | minu << 4 | maxu << 14 | minv << 24 | maxv << 34
+        return v.to_bytes(8, "little") + bytes(8)
+    a = 0xC0
+    stream = bytearray()
+    if batch_vfmt is not None:                                     # 3 vertices x 48 B, one upload
+        stream += struct.pack("<HBB", 0, 1 + 9, 0x6C) + bytes([3]) + bytes(15) + bytes(144)
+        stream += struct.pack("<HBB", 0, 0, 0x17)
+    stream += struct.pack("<HBB", 0, 5, 0x6C)                     # UNPACK V4-32 to VU 0
+    stream += bytes(5) + b"\x40" + bytes(10)                      # block header: material
+    blk = bytearray(64)
+    blk[16:32] = clamp(3, 3, 0xF, 128, 0xF, 64)                   # uv_type 0xFF
+    blk[32:48] = bytes([0, 0, 0, 0, 0, 0xFF]) + bytes(10)          # psm 0, pal 0xFF
+    stream += blk + struct.pack("<HBB", 0, 0, 0x17)               # MSCNT
+    d = bytearray(a + 0x190) + stream
+    d[0:4] = b"lex\0"
+    struct.pack_into("<II", d, 0x40, 0, 1)                         # nmatrix, nmesh
+    struct.pack_into("<I", d, 0xB0, a)
+    struct.pack_into("<II", d, a + 0x24, 0x190, len(stream))      # stream offset, length
+    d[a + 0x120:a + 0x130] = bytes([0, 0, 0x30, 0x01, 0x80, 0x12]) + bytes(10)
+    d[a + 0x130:a + 0x140] = clamp(2, 2, 0, 63, 0, 31)
+    d[a + 0xC0] = batch_vfmt or 0
+    return bytes(d)
+
+
+def self_test() -> int:
+    fails = 0
+
+    def check(name, cond):
+        nonlocal fails
+        print(("ok    " if cond else "FAIL  ") + name)
+        fails += not cond
+
+    import re
+    # a frozen build ships no .py source: there the scan is skipped (the check holds when built)
+    src = Path(__file__)
+    check("no import of a 'lex' module (this kit has none; Episode II has no .lex)",
+          not src.is_file() or not re.search(r"^\s*(import lex\b|from lex\b)",
+                                              src.read_text(encoding="utf-8"), re.M))
+    lx = _test_lex()
+    mats = _lex_parse_materials(lx)
+    check("header + in-stream materials are both read", len(mats) == 2)
+    check("in-stream block is true colour", len(mats) == 2 and mats[1].true_color
+          and not mats[0].true_color and mats[0].psm == 0x13)
+    check("lex_materials: palette tile and rect of the paletted material",
+          lex_materials(lx) == [(304, 0, 0, 64, 0, 32)])
+    check("lex_truecolor_rects: the CT32 region",
+          lex_truecolor_rects(lx) == [(128, 144, 64, 80, False)])
+    check("a batch Episode I decodes (format 0x80) keeps reading the mesh",
+          len(_lex_parse_materials(_test_lex(0x80))) == 2)
+    check("a batch it cannot (format 0xA0, as mobj_084's 'screen') ends the mesh",
+          len(_lex_parse_materials(_test_lex(0xA0))) == 1)
+    broken = bytearray(lx)
+    struct.pack_into("<I", broken, 0x44, 9000)                     # implausible mesh count
+    check("a bad file falls back / gives nothing, never raises",
+          lex_materials(bytes(broken)) == [] and lex_truecolor_rects(bytes(broken)) == []
+          and lex_materials(b"nope") == [] and lex_truecolor_rects(b"") == [])
+    # a 64x32 PSMT8 sheet with a grey ramp CLUT parked at (304, 0)
+    W, H, clen = 64, 32, 512
+    canvas_px = bytearray(W * H * 4)
+    for i in range(W * H):
+        canvas_px[i * 4] = i % 256
+    xtx = bytearray(0x24 + 32) + canvas_px
+    xtx[0:4] = b"XTX\0"
+    struct.pack_into("<III", xtx, 4, len(xtx), 1, 0x10)
+    struct.pack_into("<HHHHIII", xtx, 0x10, W, 8, H, 0, 0, len(canvas_px), 0x24)
+    try:
+        r_lex = decode_xtx(bytes(xtx), lx)
+        r_list = decode_xtx(bytes(xtx), [lx, lx])
+        r_none = decode_xtx(bytes(xtx))
+        ok = all(r is None or (len(r) == 4 and len(r[2]) == r[0] * r[1] * 4)
+                 for r in (r_lex, r_list, r_none))
+    except Exception as e:                                         # the old 'import lex' path
+        print(f"      decode_xtx raised {type(e).__name__}: {e}")
+        ok = False
+    check("decode_xtx runs with a lex, a list of lexes and none", ok)
+    check("decode() runs on the same sheet", decode(bytes(xtx)) is None or len(decode(bytes(xtx))) == 4)
+    return 1 if fails else 0
+
+
 def main() -> int:
+    if sys.argv[1:] == ["--self-test"]:
+        return self_test()
     if len(sys.argv) != 3:
         print(__doc__)
         return 2

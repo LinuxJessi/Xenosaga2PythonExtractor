@@ -51,7 +51,9 @@ the same build: chain 0 is the same there and each object is still checked.
 * bank: strings grow and shrink, the bank is rebuilt. It may leave its slot
   only with ``grow`` and never past the room its loader has (``bank_budget``,
   USA only: the rule is read from the USA executable).
-* inline: each string in place, same length or shorter.
+* inline: a string that fits its place is written there; on the Japan build a
+  longer one that pushtext instructions alone name moves to the script's grow
+  area (``sb.rewrite_inline``), within the loader's room (``inline_budget``).
 * battle: in place; on the USA build a longer string moves the rest of its
   section down through the string fields OV01's getters read
   (``smallfiles.batdat_rebuild``), the file within its sectors.
@@ -493,14 +495,28 @@ class Inline(Kind):
         s = self._script(data)
         return len(s.text_offsets()) if s else 0
 
+    @staticmethod
+    def can_grow(ctx, path: str) -> bool:
+        """A longer string may move to the script's grow area (``sb.rewrite_inline``)
+        only where the loader's room is known: the Japan build's scene and map
+        scripts (``inline_budget``)."""
+        return inline_budget(path, ctx.build)[0] is not None
+
     def export(self, ctx, path, data, info):
         s = self._script(data)
         if s is None:
             return ""
-        lines = [f"# {path}  chain{info['chain']}  inline strings (in place: same length or shorter, never longer)"]
-        for o, how in s.text_offsets():
-            raw = s.inline_text(o)
-            lines += [f"### @{o:#x} max {len(raw)} bytes" + ("  table" if how == "table" else ""),
+        grow = self.can_grow(ctx, path)
+        slots = s.slot_values()
+        lines = [f"# {path}  chain{info['chain']}  inline strings " +
+                 ("(a longer string moves to the end of the script; '  table' ones stay in place: "
+                  "same length or shorter)" if grow else "(in place: same length or shorter, never longer)")]
+        for key, at, how in s.text_keys():
+            raw = s.inline_text(at)
+            room = s.place_room(key)
+            fixed = not grow or how == "table" or key in slots
+            lines += [f"### @{key:#x} " + (f"max {room} bytes" if fixed else f"{room} bytes, may grow") +
+                      ("  table" if how == "table" else ""),
                       ctx.codec.to_text(raw)]
         return "\n".join(lines) + "\n"
 
@@ -509,32 +525,64 @@ class Inline(Kind):
         s = self._script(data)
         if s is None:
             raise TextError("this script has no inline text")
-        offs = s.text_offsets()
-        keys = [f"@{o:#x}" for o, _ in offs]
-        glob_off = struct.unpack_from("<I", data, 0x18)[0]
-        out = bytearray(data)
-        for (o, how), key, body in zip(offs, keys, keyed_bodies(text, keys)):
-            old = s.inline_text(o)
+        tk = s.text_keys()
+        keys = [f"@{k:#x}" for k, _, _ in tk]
+        changes = {}
+        for (k, at, _how), key, body in zip(tk, keys, keyed_bodies(text, keys)):
+            old = s.inline_text(at)
             new = _encode(ctx, ctx.codec, key, old, body)
-            if new == old:
-                continue
-            if len(new) > len(old):
-                raise TextError(f"### {key} grows {len(old)} -> {len(new)} bytes; inline strings are replaced "
-                                f"in place and may not get longer")
-            a = glob_off + o
-            out[a:a + len(old)] = new + bytes(len(old) - len(new))
-        if bytes(out) == data:
+            if new != old:
+                changes[k] = new
+        if not changes:
             return data
-        again = sb.parse(bytes(out))
-        if again.text_offsets() != offs:
-            lost = sorted(set(offs) - set(again.text_offsets()))
+        try:
+            out = sb.rewrite_inline(data, changes, may_grow=self.can_grow(ctx, path))
+        except sb.SbError as ex:
+            msg = str(ex)
+            raise TextError("### " + msg if msg.startswith("@") else msg)
+        again = sb.parse(out)
+        got = {k: again.inline_text(at) for k, at, _ in again.text_keys()}
+        if set(got) != {k for k, _, _ in tk}:
+            lost = sorted({k for k, _, _ in tk} - set(got))
             raise TextError(f"the edit would make {len(lost)} string(s) disappear from the next export "
-                            + (f"(### @{lost[0][0]:#x}: a string that only a table points at may not be emptied)"
+                            + (f"(### @{lost[0]:#x}: a string that only a table points at may not be emptied)"
                                if lost else "(the script's string list changed)"))
-        return bytes(out)
+        bad = [k for k, v in changes.items() if got.get(k) != v]
+        if bad:
+            raise TextError(f"### @{bad[0]:#x}: the rebuilt script does not read back as written")
+        return out
 
     def limit(self, ctx, e, data, new, alloc, sizes, grow):
-        return None if len(new) == len(data) else "the script changed size"
+        if len(new) == len(data):
+            return None
+        room, why = inline_budget(e.path, ctx.build)
+        if room is None:
+            return f"the script changed size ({why})"
+        need = _round(len(new), SECTOR if e.path.lower().startswith("cf\\") else 64)   # read in whole units
+        if need > room:
+            return (f"rebuilt size {len(new)} ({need} as the loader reads it) is {need - room} bytes past the "
+                    f"{room} bytes the game has room for ({why}); shorten the text, relocating cannot help")
+        if len(new) > alloc and not grow:
+            return (f"rebuilt size {len(new)} exceeds its {alloc}-byte slot (over by {len(new) - alloc}; "
+                    f"--grow relocates it to the end of the image, loader room {room} bytes)")
+        return None
+
+
+def inline_budget(path: str, build: str) -> Tuple[Optional[int], str]:
+    """(largest size a Japan script with inline text may have, why), or (None, why)
+    where no loader rule is known. The Japan executable loads a scene script into
+    the same static buffer as the USA one (SLPS_253.68 0x3C28C0; the next object is
+    0x20D38 bytes on in both builds) and a map script into a 0x12000 block (the
+    constant sits at the same places of both executables); without a text bank
+    beside it, the script alone has to fit. Read 2026-11-21."""
+    if build != "jp":
+        return None, f"no loader rule has been read for inline text on the {build} build"
+    low = path.lower()
+    if low.startswith("cf\\") and low.endswith(".sb"):
+        return SCENE_BUFFER // SECTOR * SECTOR, "the scene loader reads it into one 0x20000-byte buffer"
+    if low.startswith("model\\map\\") and low.endswith(".bin"):
+        return MAP_BUFFER // 64 * 64, "the map loader reads it into one 0x12000-byte block"
+    return None, "no loader is known for a script at this path; its strings stay in place"
 
 
 def txd_parse(data: bytes) -> Tuple[List[bytes], bytes]:
@@ -1413,8 +1461,9 @@ def import_text(iso_path: str, text_dir: str, out_iso: str, grow: bool = False, 
     for r in reports:
         if r.relocated_lba is not None:
             print(f"WARNING: chain{r.chain} {r.path} was RELOCATED to the end of the image (sector "
-                  f"{r.relocated_lba}). Its loader's room was read from the code; a relocated text bank has "
-                  f"NOT been seen working in the running game. Test it before relying on it", file=sys.stderr)
+                  f"{r.relocated_lba}). Its loader's room was read from the code; a relocated Japan scene "
+                  f"script has been seen working in the game once (cf\\sc8001.sb, PCSX2, 2026-11-21), a "
+                  f"relocated USA text bank has NOT. Test it before relying on it", file=sys.stderr)
     print(f"patched {len(changed)} text file(s) into {out_iso}", file=sys.stderr)
     return 0
 
@@ -1922,8 +1971,8 @@ def self_test() -> int:
         fresh()
         f = Inline().tree_path(tree, 0, "cf\\sc0001.sb")
         t = f.read_text(encoding="utf-8")
-        check("### @0x10 max 6 bytes\nあいう\n" in t and "### @0x18 max 8 bytes\n⟦23⟧23 hash\n" in t
-              and "### @0x24 max 4 bytes  table\nかな\n" in t, "Japan export: inline strings, a leading # as ⟦23⟧, a table string")
+        check("### @0x10 7 bytes, may grow\nあいう\n" in t and "### @0x18 max 11 bytes\n⟦23⟧23 hash\n" in t
+              and "### @0x24 max 7 bytes  table\nかな\n" in t, "Japan export: inline strings, a leading # as ⟦23⟧, a table string")
         check(plan(iso, tree) == ({}, []), "the unedited Japanese tree imports as no change")
         _edit(f, "⟦23⟧23 hash", "⟦23⟧24 hash")
         _edit(f, "あいう", "あう")
@@ -1932,8 +1981,42 @@ def self_test() -> int:
         check(not pr and new is not None and new.inline_text(24) == b"#24 hash" and new.inline_text(16) == "あう".encode(sbl.CODEC)
               and len(ch[(0, "cf\\sc0001.sb")]) == len(script), "an inline string that starts with # is edited; another is shortened in place")
         fresh()
-        _edit(f, "あいう", "あいうえ")
-        check(refused(iso, tree, "may not get longer"), "a longer inline string is refused")
+        _edit(f, "あいう", "あいうえお、かきくけこ")
+        ch, pr = plan(iso, tree)
+        blob = ch.get((0, "cf\\sc0001.sb")) if ch else None
+        g2 = sb.parse(blob) if blob else None
+        keys2 = [(k, how) for k, _, how in g2.text_keys()] if g2 else []
+        moved_to = next((at for k, at, _ in g2.text_keys() if k == 0x10), None) if g2 else None
+        check(not pr and g2 is not None and len(blob) > len(script)
+              and keys2 == [(k, how) for k, _, how in sb.parse(script).text_keys()]
+              and moved_to not in (None, 0x10) and g2.inline_text(moved_to) == "あいうえお、かきくけこ".encode(sbl.CODEC)
+              and g2.inline_text(0x18) == b"#23 hash" and g2.entries == sb.parse(script).entries
+              and g2.imports == sb.parse(script).imports and g2.source == "test\\x" and sb.check(g2) == [],
+              "a longer pushtext string moves to the grow area: same keys, the other strings, entries, imports "
+              "and source name intact")
+        if blob:
+            iso2 = td / "jp-grown.iso"
+            iso2.write_bytes(minidisc.build(td / "jp2.iso", {**jfiles, "cf\\sc0001.sb": blob}, boot="SLPS_253.68",
+                                            elf=elf_jp).read_bytes())
+            tree2 = td / "text2"
+            quiet(export_text, str(iso2), str(tree2))
+            t2 = Inline().tree_path(tree2, 0, "cf\\sc0001.sb").read_text(encoding="utf-8")
+            check("### @0x10 7 bytes, may grow\nあいうえお、かきくけこ\n" in t2 and "### @0x24 max 7 bytes  table\nかな\n" in t2,
+                  "the grown script exports under the retail keys, with the new text")
+            check(plan(iso2, tree2) == ({}, []), "the grown script's own tree imports as no change")
+            _edit(Inline().tree_path(tree2, 0, "cf\\sc0001.sb"), "あいうえお、かきくけこ", "あい")
+            ch3, pr3 = plan(iso2, tree2)
+            b3 = ch3.get((0, "cf\\sc0001.sb")) if ch3 else None
+            g3 = sb.parse(b3) if b3 else None
+            check(not pr3 and g3 is not None and g3.grow_start() is None and len(b3) == len(script)
+                  and g3.inline_text(0x10) == "あい".encode(sbl.CODEC),
+                  "shortened again, the string goes back to its place and the grow area is dropped")
+        fresh()
+        _edit(f, "⟦23⟧23 hash", "⟦23⟧23 hash, longer")
+        check(refused(iso, tree, "table points at"), "a longer string that a variable slot also points at is refused")
+        fresh()
+        _edit(f, "かな\n", "かなかなかな\n")
+        check(refused(iso, tree, "table points at"), "a longer table-only string is refused")
         fresh()
         _edit(f, "かな\n", "\n")
         check(refused(iso, tree, "disappear"), "emptying a string that only a table points at is refused")

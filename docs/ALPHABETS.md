@@ -1,5 +1,94 @@
 # Translating into another alphabet: Arabic, Hindi, Georgian and the rest
 
+This page is for translating Episode II into a language whose letters the
+game never had: Arabic, Hindi, Georgian, Amharic, Hebrew and many more. It
+explains how the kit makes the game draw those letters, what has been seen
+working in the emulator, and what has not.
+
+![Arabic and N'Ko joined in game: cutscene, menu, field window](images/ingame-xs2-arabic-nko-joined.png)
+
+## In short
+
+* The game's font only has Latin letters and a few symbols, and the game
+  draws text one letter at a time, left to right. It knows nothing about
+  joined letters or right-to-left writing.
+* The kit gets around this by doing all the hard work on your computer,
+  before the game ever sees the text. It draws the letters your translation
+  needs (a letter as the game draws it is called a glyph) into free slots of
+  the game's font, then writes your text as a list of those slot numbers, in
+  the order the game should draw them.
+* For Arabic and other right-to-left scripts the kit puts each line in
+  drawing order and joins the letters the way the font joins them. For Hindi
+  and similar scripts it builds the combined letters (conjuncts).
+* There are 246 free slots as the game ships. If your translation needs more,
+  the kit can open more room in your copy of the game (up to 3,255).
+* This works on the **USA discs only**.
+
+## Step by step
+
+**The easy way: the translation editor.** It does everything on this page
+for you: you type your translation, pick a font, and it draws the letters,
+encodes the text and builds the disc. Start with
+[TRANSLATING.md](TRANSLATING.md) and
+[TRANSLATION-EDITOR.md](TRANSLATION-EDITOR.md).
+
+**In the app, card by card** (section "Translate into a new alphabet"):
+
+1. Export the text with **Export the game text to edit** and translate the
+   files, typing your language as you normally would.
+2. **Draw the new letters** (`lang-scan`): give it your translated folder and
+   a TrueType font for your script. It writes new font files.
+3. **Prepare the translated text** (`lang-encode`): turns your text into the
+   slot numbers, wrapped and in drawing order.
+4. **Preview a translated line** (`lang-preview`) any time after step 2, to
+   see a line as the game would draw it, without starting the game.
+5. Put the new fonts on a copy of each disc with **Replace a file on the
+   disc**, then the prepared text with **Put edited text back**.
+6. Last, if you translated the program's own messages, encode them the same
+   way and use **Put program text back (do this last)**.
+
+The exact commands are under [Order of operations](#order-of-operations).
+
+## How it works, in plain words
+
+* **Free slots.** The font has cells (slots) the English game never shows.
+  The kit lists them by reading how the game's program reads text, so it
+  only uses slots the game can really reach. They come in three kinds: one
+  byte each, two bytes each, and fixed-width cells for very wide letters.
+  Short text that has a strict size limit (battle names, program messages)
+  gets the one-byte slots first.
+* **Two fonts, kept the same.** The game has two copies of its font: one
+  for movies and real-time cutscenes, one for everything else. The kit
+  writes every new letter into both.
+* **Right to left.** The game always draws left to right, so the kit stores
+  each right-to-left line backwards, keeps names and numbers like
+  `KOS-MOS` and `3.5` the right way round, and flips brackets.
+* **Wrapping.** The field message window wraps long lines by itself, from
+  the left, which would scramble a right-to-left line. So the kit wraps
+  those lines itself, a little narrower than the window (410 pixels).
+* **Joining.** The game leaves a 2-pixel gap between every two letters. For
+  scripts whose letters join (Arabic, N'Ko, the Devanagari headline), the
+  `--tight` option closes that gap where the letters really join.
+
+## Good to know / Limits
+
+* **Seen working in PCSX2:** Arabic and Hindi in the field message window,
+  movie subtitles and cutscene lines; Amharic in the save screen and the
+  `Saving...` message; Arabic and N'Ko letters joined in a cutscene, menus
+  and the field window. The pictures are in the
+  [worked example](#worked-example-the-langtest-disc).
+* **Failed in PCSX2:** the party names in the field menu are drawn blank in
+  a new alphabet. The fault is in the name boxes, not the kit's letters, and
+  why is not known yet.
+* **Not tested yet:** the battle screen's names, and `--tight` for
+  Devanagari, Bengali and Gurmukhi.
+* Menu rows stay left-aligned, except rows the game already centres by hand.
+* The Japanese discs work differently and are not covered here.
+
+## Technical details
+
+### Scope
+
 The USA build of Episode II draws text one cell at a time, left to right,
 from a bitmap font that holds Latin letters and a few symbols. Everything a
 different script needs (letters the font never had, joining forms,
@@ -20,7 +109,7 @@ lead of a two-byte code, can print kanji and have 192 proportional cells: a
 different glyph space, not worked out here. `lang-scan` refuses any other
 build and names the serial it saw.
 
-## What is proven and what is not
+### What is proven and what is not
 
 Proven on disc copies (2026-11-20, the checks at the end of this page): the
 fonts the kit writes read back to the byte and change only the cells it
@@ -47,13 +136,19 @@ showed that the name boxes are at fault, not the codes: the Georgian codes
 draw in the field window, and Hindi on codes the movie draws is blank in
 the name box too. Why the name boxes draw nothing has not been read.
 
+**Seen in the running game on 2026-11-27** (PCSX2 2.9.175, disc copies
+built by the editor): Arabic and N'Ko letters joined with `--tight`, in a
+cfe cutscene line, two menu rows and the field window (see *Joining letters*
+below). A menu row that starts with `$rx` stays centred in its pop-up.
+
 **Not reached or not tested:** the battle HUD (`batdat.us`, and whether it
-takes names from `batdat.us` or `MainMenu.txd`), `--tight`, and which face
+takes names from `batdat.us` or `MainMenu.txd`), `--tight` for Devanagari,
+Bengali and Gurmukhi (on by default, not yet seen in game), and which face
 each surface uses (both faces
 carry every glyph, so the captures do not tell them apart). Everything else
 about how the engine draws is read from the executable.
 
-## How the game draws text (read from SLUS_208.92)
+### How the game draws text (read from SLUS_208.92)
 
 * **One print path.** Every visible string goes through the print function
   `FUN_00197bb8` and the width function `FUN_00195938` (`font.Measurer`).
@@ -89,7 +184,7 @@ about how the engine draws is read from the executable.
   bytewise at the start (`FUN_00282380`, `FUN_00282338`). The two characters
   `\n` and a real 0x0A both break a line (`FUN_002870b0`).
 
-## The room: three tiers of codes
+### The room: three tiers of codes
 
 Glyph sheet 0 has 20x24 cells with four grey levels. The kit computes the
 free codes from the executable's reading (`glyphs.Tiers`); these counts were
@@ -102,8 +197,22 @@ measured on Disc 1, 2026-11-20:
 | fixed | AD 80 .. AD C0 | trail + 0x17F (511-575) | whole 20 px cell, advance 19 | 65 |
 
 246 codes in all, 181 of them proportional. For comparison, Episode I had
-161 proportional slots and 2,992 kanji cells; Episode II USA has no kanji
-overflow (its print function cannot reach the kanji sheet). Two LANGTEST
+161 proportional slots and 2,992 kanji cells; Episode II USA as shipped has
+no kanji overflow (its pair gate, `FUN_00194dd0`, passes no kanji-row code,
+and it uploads only the first of the font's two texture blocks). Since
+2026-11-28 the build can open both in a copy's executable when a project
+needs more room: 1,271 codes with the gate patched (`--unlock kanji`),
+3,255 with the second block drawn too (`--unlock kanji2`). The editor does
+this by itself; see "Room for new letters" in
+[TRANSLATION-EDITOR.md](TRANSLATION-EDITOR.md).
+
+One more printer matters under an unlock. The menu message line
+(`FUN_00227f38` copies it, `FUN_00227aa8` draws it) does not ask the gate:
+it takes every byte from 0x80 up together with the byte after it. So under
+an unlock every new glyph code is two bytes. In a build with no unlock, a
+menu line that ends in a lone high byte (an accented letter, or a new
+letter in a one-byte cell) runs on into the next string: end such a line
+with a full stop or another plain character. Two LANGTEST
 scripts with many glyphs fit (Arabic and Hindi together took 85 cells in the
 check below); a whole Devanagari translation with many conjuncts may not, and
 `lang-scan` says so and writes nothing.
@@ -159,7 +268,7 @@ text section of `batdat.us` by that byte. Everything else follows `--prefer`
 (single, pair or fixed first). Ink wider than 18 px can only go to the fixed
 tier; `--prop-only` refuses such glyphs instead.
 
-## Order of operations
+### Order of operations
 
 ```sh
 # 1. export, then translate the tree (logical-order UTF-8, as you type it)
@@ -200,7 +309,7 @@ font-extract and lang-scan check, so those commands refuse that disc.
 tree as a dry run; for an executable tree (`xs2-exe-export.json`) it runs
 `exe-import`'s checks instead.
 
-## lang-scan
+### lang-scan
 
 `lang-scan` shapes every string of the tree with HarfBuzz (through
 `glyphs.TTFRenderer`), collects the glyphs the translation uses (joined
@@ -238,12 +347,80 @@ only that a glyph touches the cell's border. Look at the preview sheet.
 
 Spacing: a proportional glyph's ink goes to columns left..right of its
 pair, so there are two blank columns between glyphs, as between retail
-letters. Joining scripts (Arabic) then show a small gap inside words.
-`--tight` puts the ink at left - 1..right + 1 instead, so joined letters
-touch; that relies on the draw range read from the code (left - 1 to
-right + 1) and has not been seen in the game. (In PCSX2 the Arabic of the
-LANGTEST disc, drawn without `--tight`, read as joined, apart from one
-ligature that was cut off; the Devanagari headline showed the gaps.)
+letters. See *Joining letters* below for `--tight`.
+
+#### Joining letters (`--tight`)
+
+The print function (`FUN_00197bb8`, called through `FUN_00198d68`) draws a
+proportional image from column left - 1 to right + 1: its helper
+`FUN_00198b38` returns the metric pair plus 0x00FF, which is that range. It
+then moves on by right - left + 3, as the width function does. A glyph whose
+ink sits at left..right has a blank column on each side. So two joined
+Arabic letters show a 2 px gap, and so does the Devanagari headline. That
+gap is in the game, not in the font: it was seen in PCSX2 on 2026-11-27.
+
+`--tight` closes it only where the letters join. For each pair of glyphs
+side by side in a word, the scan asks the font: does the left glyph's ink
+reach the pen line between them, and does the right glyph's ink start
+there, over at least half a pixel of height (three sampled rows in a run)?
+That is a joining stroke or a headline. (One row was the rule until
+2026-11-28; with it Geeza Pro and Damascus called reh + waw joined, because
+their tails cross the pen line at a single height.) Then that side of each
+glyph gets its ink on the drawn edge column (a `"tight"` of `l`, `r` or
+`lr` in `glyphset.json`), and the advance is one column less per side. A
+side that never joins keeps its blank column. So alef, dal, reh, waw and the
+Arabic comma still stand apart from the next letter, and so do words.
+
+* The answer comes from the font's own layout, so it matches its init,
+  medi and fina forms. Checked on Arial, Geeza Pro, SF Arabic, Noto Sans
+  N'Ko, Syriac, Adlam, Mandaic, Hanifi Rohingya, Mongolian and Kohinoor.
+* A glyph the font uses in two places keeps the joining side of either.
+  Arial draws final reh with the isolated reh, so reh joins on its right.
+  Its right neighbour in a word like ورد never joins on that side, so the
+  1 px gap stays.
+* The sides come from the font alone, not from the text scanned. Each
+  cluster is also shaped between two letters of its script that join on
+  both sides (Arabic beh, N'Ko ka, Devanagari na…), after one and before
+  one. So a preview of one line and a build of the whole project give a
+  glyph the same sides. (Before 2026-11-28 they could differ by 1 px per
+  side.)
+* A proportional cell holds 18 columns of ink, 19 with one tight side and
+  20 with two, so a wide ligature can stay proportional.
+* Hand-drawn cells (`--cells`): Arabic sides come from the presentation
+  forms; cells of other scripts are tight on both sides.
+
+The editor turns `--tight` on by default for Arabic, Syriac, N'Ko, Adlam,
+Mandaic, Hanifi Rohingya, Mongolian, Devanagari, Bengali and Gurmukhi (the
+target's `"tight"`; a project can set it to `false`). Preview and build
+read the same setting.
+
+Seen in game (2026-11-27): Arabic and N'Ko, cfe line `sc8001` 0006 and 0008,
+`MainMenu.txd` 0207, 0209 and 0214, field window `sc1010` 0004 and 0005.
+Letters join; dal, reh, waw, the comma and the full stop keep their gap.
+
+![Arabic and N'Ko joined in game: cutscene, menu, field window](images/ingame-xs2-arabic-nko-joined.png)
+
+N'Ko and the other scripts that share Arabic punctuation (، ؛ ؟) draw it
+from their own font: `--script Nkoo` takes a character whose Unicode
+script extensions name N'Ko. Before 2026-11-27 such a line was refused
+("characters of no scanned script").
+
+#### Right-to-left menus
+
+Menu rows (`.txd`) are drawn from the left edge of their box. The game
+does not right-align them, and the box width is not in the text. Two cases:
+
+* A row that starts with `$rxN;` was placed by hand: the code moves the pen
+  N px right (`FUN_00196460`, from the `$code` table at 0x63EAA0). The
+  clear-data pop-ups use it to centre each English line by eye
+  (`MainMenu.txd` 0209 at 116, 0211 at 126, 0212 at 60, 0213 at 100). A
+  right-to-left build keeps the English line's centre for its own line:
+  N + (English width - new width) / 2, never below 0. Only when the
+  translation keeps the same `$rxN;`; a changed number is left as typed.
+  Seen in game: 0209 in Arabic and N'Ko, centred.
+* Every other menu row (0207 *Check for ... clear data?*, 0214 *End
+  setup?*, ...) stays left-aligned. Limit: right-aligning those needs each
+  box's inner width, which has not been read from the menu code.
 
 `--script` names the ISO 15924 script whose words this run collects (Arab,
 Hebr, Syrc, Thaa, Deva, Beng, Guru, Gujr, Taml, Telu, Knda, Mlym, Sinh,
@@ -256,7 +433,7 @@ keys.txt`, one 20x24 cell per key in reading order, a key per line
 (`u:ب`, or just the character). Arabic is then shaped from Unicode's
 presentation forms.
 
-## lang-encode
+### lang-encode
 
 `lang-encode` reads the translated tree and writes the same tree with every
 glyph as `⟦XX⟧` escapes (single byte `⟦E9⟧`, pairs `⟦A4⟧⟦C3⟧`). A string with
@@ -264,10 +441,15 @@ no character of a scanned script is copied as it is, so an untouched tree
 encodes to itself byte for byte.
 
 * **Order.** Right-to-left paragraphs are put in visual order by the Unicode
-  rule for runs: words reversed, Latin and digit runs (`KOS-MOS`, `3.5`) kept
-  forward, brackets and `«` `»` mirrored, a currency or percent sign kept
-  with its number (`£5`, `50%`), an all-Latin paragraph left alone. `--ltr`
-  never reorders.
+  bidirectional algorithm (UAX #9, since 2026-11-21 the same pass as the
+  Episode III kit: levels resolved on the whole paragraph, then each wrapped
+  line reordered): words reversed, Latin and digit runs (`KOS-MOS`, `3.5`)
+  kept forward, brackets and `«` `»` mirrored and paired (both brackets of a
+  pair take one direction), a currency or percent sign kept with its number
+  (`£5`, `50%`), two numbers separated by a comma and a space placed as two
+  runs, an all-Latin paragraph left alone. `--ltr` never reorders. There are
+  no embedding or isolate controls in game text, so those rules are not
+  implemented.
 * **Codes.** `$...;` codes have no width. On a reordered line, the codes that
   set a lasting state (`$col`, `$zoom`, `$shadow`, `$bg`, `$alpha`, `$xxN`) are
   written again in front of each word that needs them, so each word is
@@ -319,7 +501,7 @@ Cfe event lines are bank strings drawn with font0 and centred; movie
 subtitles are drawn by the engine with font0 like any other text, so no burn
 tool is needed (Episode I burned them into the video).
 
-## lang-preview
+### lang-preview
 
 ```sh
 python cli.py lang-preview --glyphset fonts/glyphset.json --text "[Canaan]ما هذا الشيء؟" --out line.png
@@ -333,7 +515,7 @@ executable's table, proportional cells from cell + 576 with their pair's
 advance, fixed cells whole with advance 19, codes skipped. Several lines
 give `NAME_0.png`, `NAME_1.png`, ...
 
-## Checked on disc copies, 2026-11-20
+### Checked on disc copies, 2026-11-20
 
 * `cli.py self-test` passes, including the GUI and the two new modules.
 * Disc 1 exported; `lang-scan` on the untouched tree finds 0 glyphs and
@@ -359,7 +541,7 @@ give `NAME_0.png`, `NAME_1.png`, ...
 
 In PCSX2: see the worked example below.
 
-## Worked example: the LANGTEST disc
+### Worked example: the LANGTEST disc
 
 A copy of USA Disc 1 that shows four scripts in the first minutes of a New
 Game, built on 2026-11-20 with kit commands only and booted in PCSX2
@@ -375,7 +557,7 @@ the Old Miltia real-time event (cfe class, lines through `cfe.setMes`), then
 0005 go through `talk.msgDtl`, 0006 through `talk.smsg`. In the game both
 draw in the same box at the bottom of the screen.
 
-### The tree
+#### The tree
 
 `tr/` is the `text-export` of Disc 1 (its `xs2-text-export.json`) plus only
 these files, written in logical order, speaker tags and `<○>` kept:
@@ -391,7 +573,7 @@ these files, written in logical order, speaker tags and `<○>` kept:
 `tr-exe/` is the `exe-export` of Disc 1 (manifest and `BOOT.exe.txt` only)
 with `### @0x0068b678 max 15 bytes` `Saving...` → `በማስቀመጥ ላይ...`.
 
-### The commands
+#### The commands
 
 Every command and its output went into `build.log`; the disc builds from
 them alone (about two minutes). Fonts from `/System/Library/Fonts`. The
@@ -500,7 +682,7 @@ three executable trees (more than before because the executable scan now
 reads strings with control codes). The image is again byte-identical to the
 booted rebuild (sha256 5a309d13...). Not booted again.
 
-### The field window's width, measured on the retail disc
+#### The field window's width, measured on the retail disc
 
 The retail `sc1010` #0006 line, `If you touch it and press <○>, you can
 record your current progress and restore your health.`, breaks after
@@ -518,7 +700,7 @@ measure with a 5 px space (`$xx1,4`) and without the brackets. The string
 
 ![Retail: the #0006 line as the game wraps it](images/ingame-xs2-retail-smsg.png)
 
-### Results, 2026-11-20, PCSX2 v2.9.175
+#### Results, 2026-11-20, PCSX2 v2.9.175
 
 The disc was booted twice: the first build, then the rebuild after the
 review fixes (the commands above). The captures are of the rebuild, except
@@ -604,7 +786,7 @@ file either.
 6. *Which face does each surface use?* Not tested (no scratch build with
    different glyphs in the two faces). The code reading above stands.
 
-### Notes from doing it
+#### Notes from doing it
 
 * **The button tag.** The first build of the day padded 0006 for its right
   edge counting `<` and `>` as letters, but the window draws the button
@@ -641,8 +823,10 @@ file either.
 * **Devanagari spacing.** Without `--tight` the headline of Hindi words
   breaks between glyphs, and a short i (ि) that the shaper puts in its own
   cell (the cluster is wider than a cell) stands apart from its consonant
-  (`सुनियो ि जत`, `ि कए`). Readable, but not good typesetting; `--tight`
-  and smaller `--px` are the things to try next.
+  (`सुनियो ि जत`, `ि कए`). Readable, but not good typesetting. `--tight` is
+  now on by default for Hindi (the headline counts as a join, see *Joining
+  letters*); not yet seen in game. A smaller `--px` keeps more clusters in
+  one cell.
 * **Re-exporting a translated disc.** `text-export` marks a bank string made
   of A4 pairs with a `#sjis:` comment line (its Shift-JIS hint reads the
   pair bytes as half-width kana). The comment is harmless; the string

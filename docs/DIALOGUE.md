@@ -1,8 +1,31 @@
 # Dialogue: every line, in the order the game plays it
 
-Episode I keeps its spoken lines inside Java scene scripts (`evt-export` in
-the Episode I kit) and its voices in streams. Episode II spreads the same
-material over three places, and `dialogue` carves all of them out as lines:
+This page helps you read and listen to the whole script of Episode II: every
+line of dialogue in the order the game plays it, with who says it, the
+choices, the movie subtitles, and (if you like) the voice clip of each line.
+
+## In short
+
+* The `dialogue` command writes one readable transcript per scene, like a
+  play script, plus subtitle files (`.srt`, which video players open) for the
+  movies and cutscenes.
+* With the voice option it also cuts one sound file (WAV) per line, so you
+  can hear what each line sounds like.
+* It is for **reading and listening**. To **change** a line, use
+  `text-export` ([MODDING.md](MODDING.md#text-text-export--text-import)).
+  Every line in the transcript carries its number (`[#6]`), which is the same
+  number as the `### 0006` block in `text-export`'s files, so you can find it.
+* It takes about 10 seconds for both discs without voices, and about 5
+  minutes (and 1.6 GB) with them.
+
+## Step by step
+
+1. **In the app:** open **Read the script in play order** (under "Look at one
+   thing"), give it your disc images (Disc 1 and Disc 2 for everything) and
+   an output folder, and run it. Tick **Voice clips** if you want the clips.
+2. Open `scripts/` and read a scene, for example `scripts/sc1010.txt`.
+
+**From a terminal:**
 
 ```sh
 python cli.py dialogue --iso "Disc 1.iso" --iso "Disc 2.iso" --out lines/            # text, ~10 s
@@ -10,12 +33,8 @@ python cli.py dialogue --iso "Disc 1.iso" --iso "Disc 2.iso" --out lines/ --voic
 python cli.py dialogue --iso "Disc 1.iso" --out lines/ --only sc8001                 # one scene or movie
 ```
 
-`text-export` stays the tool for *editing*: it dumps the 465 `.sbl` banks
-whole, resource names included, in table order. `dialogue` is the tool for
-*reading and listening*: only what reaches the screen or the speakers, in
-code order, with speakers, choices, branches, timings and voices. Every
-script line keeps its `.sbl` id, so it maps straight back to `text-export`'s
-`### NNNN` block when you want to change it.
+The first line writes the text only. The second adds a voice clip per timed
+line. The third writes just one scene (`sc8001`) or movie.
 
 ## What comes out
 
@@ -49,9 +68,51 @@ and a real-time event like this (`sc8001`, the Old Miltia opening):
 
 `[#N]` is the line's number in the scene's `.sbl`.
 
-## Where the lines come from
+## How it works, in plain words
 
-### Scene, field and battle scripts
+Episode II keeps its words in three places: the scene scripts (field talk,
+cutscenes in the game engine, battles), the movie subtitle files, and the
+voice tracks. The kit reads the scene scripts the way the game runs them, so
+it knows which text is actually shown and in what order, and which bits of
+text are only file names. Real-time cutscene lines come with their exact
+start and end time, written by the scene's author, so the kit can cut the
+matching stretch of voice.
+
+A scene can branch (on a choice, or on what you have done). The transcript
+does not flatten that into one story: it shows `if:`, `else:` and `case N:`
+blocks where the game's script branches.
+
+## Good to know / Limits
+
+* Movie and cutscene lines have no speaker names anywhere on the disc, so
+  the transcripts cannot say who speaks them.
+* Movie voice clips are cut from the movie soundtrack, so they include music
+  and sound effects. Cutscene voice tracks are full mixes too.
+* Nobody has listened through the clips yet. The kit checks them by
+  loudness instead (see [Measured](#measured-2026-11-05-both-usa-discs)).
+* One movie, `s020310`, seems to have spoken words but no subtitle file in
+  either region, and the game leaves no room to add one.
+* 54 cutscene voice files are not named by any script, so they are not
+  paired with text.
+
+## Technical details
+
+### Why Episode II differs from Episode I
+
+Episode I keeps its spoken lines inside Java scene scripts (`evt-export` in
+the Episode I kit) and its voices in streams. Episode II spreads the same
+material over three places, and `dialogue` carves all of them out as lines.
+
+`text-export` stays the tool for *editing*: it dumps the 465 `.sbl` banks
+whole, resource names included, in table order. `dialogue` is the tool for
+*reading and listening*: only what reaches the screen or the speakers, in
+code order, with speakers, choices, branches, timings and voices. Every
+script line keeps its `.sbl` id, so it maps straight back to `text-export`'s
+`### NNNN` block when you want to change it.
+
+### Where the lines come from
+
+#### Scene, field and battle scripts
 
 A string in a scene's `.sbl` is dialogue when the script hands it to a
 native that shows text. All 13,818 text pushes on the disc reach a native
@@ -114,7 +175,7 @@ string, and `text-coverage` counts them.
 Speakers: field and battle lines carry `[Speaker]` in the text and it is split
 off. Event and movie lines carry no speaker anywhere on the disc.
 
-### Order and branches
+#### Order and branches
 
 A script is a set of routines: its named entry points, every `call` target
 and every thread start (`pushcode`). Lines come out per routine, in code
@@ -125,7 +186,7 @@ the code out that way, and the CSV's `branch` column holds the same path
 a choice's options are printed as `CHOICE: Yes | No`, and the cases that
 follow it are its answers.
 
-### Movie subtitles
+#### Movie subtitles
 
 `movie\en\*.txt` (EUC-JP, 20 on Disc 1, 25 on Disc 2) time each cue as
 `mm:ss:ff` (ff at 30 fps; a bare frame count and `+N` frames after the
@@ -155,7 +216,7 @@ does not help the decoder's block. `text-import` therefore refuses a
 subtitle file in the tree for a movie that has none on the disc, and says
 why.
 
-## Voice clips (`--voice`)
+### Voice clips (`--voice`)
 
 Movie clips are cut from the movie's ADX stereo stream: the soundtrack as
 the player hears it, voice, music and effects mixed, which is all the disc
@@ -169,7 +230,7 @@ after the cue's start against the 0.6 s before it: a voice that starts on its
 cue makes the first louder. Nobody has listened to the clips yet; the numbers
 are the check (see "Measured" below).
 
-## Measured (2026-11-05, both USA discs)
+### Measured (2026-11-05, both USA discs)
 
 * 465 scripts walked, 363 with lines: 10,151 rows. That is 3,886 text boxes,
   1,563 messages, 534 choices, 1,647 timed event lines, 688 battle lines,
@@ -190,7 +251,7 @@ are the check (see "Measured" below).
   clips, carry the scene's ambience and music under the voice.
 * Nobody has listened to the clips; the numbers above are the check.
 
-## The other voice files in `sound\adx\cfevent`
+### The other voice files in `sound\adx\cfevent`
 
 145 event ADX files are on the two discs. The scripts name 91 of them, the
 tracks above. The other 54 are named by no script and by no string in the
@@ -202,9 +263,11 @@ plus the `b` halves `S03_01_00b` and `S03_02_00b`. How (or whether) the game
 plays them is not known yet, so `dialogue` does not pair them with text;
 `browse --kinds movies` converts them to WAV with every other ADX.
 
-## Open
+### Open
 
-* Speakers of event and movie lines: not on the disc as text; the voice is.
+* Speakers of event and movie lines: the game keeps none. `cfe.setMes`
+  (handler FUN_0024dc78) and `bat.msgPut` take only text, timing and place
+  (`txspeakers.NO_SPEAKER`); only the voice is on the disc.
 * The conditions behind each branch (game flags) are not named.
 * Battle barks (`bat.streamPlay`) have no subtitle; the few `bat.msgPut`
   lines near them are not paired with them, because the code does not pair

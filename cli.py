@@ -21,6 +21,8 @@ Usage:
     python cli.py text-coverage --iso DISC1.iso [--iso DISC2.iso] [--verify] [--tsv OUT.tsv] [--tex-words]
     python cli.py font-extract --iso DISC.iso --out FONTDIR
     python cli.py font-rebuild --ref FONTDIR/font0.us --sheets FONTDIR --out new.us [--metrics CSV]
+    python cli.py statsheet-export --iso DISC.iso --out HUDDIR          (the battle HUD sheet, stat.xtx)
+    python cli.py statsheet-import --iso DISC.iso --png HUDDIR/stat.png --out HUDOUT
     python cli.py patch   --iso DISC.iso --out MODDED.iso --set 'chain0:cf\\en\\sc1010.sbl=new.sbl'
     python cli.py lang-scan   --iso DISC.iso --text TR --font F.ttf --script Arab --rtl --out FONTS
     python cli.py lang-encode --text TR --glyphset FONTS/glyphset.json --out TR-ENC [--width-kind bank=360]
@@ -31,6 +33,10 @@ Usage:
     python cli.py texture-import --iso DISC.iso --tree EDITED_BROWSE --out MODDED.iso [--dry-run]
                           [--palette auto|keep|joint] [--sweep pixels|name|none] [--grow]
     python cli.py texture-import --iso DISC.iso --verify-roundtrip
+    python cli.py tx-catalog --iso DISC.iso --out CATALOG.json           (the translation editor's rows)
+    python cli.py tx-build --project P.json --retail DISC.iso --out TRANSLATED.iso [--overwrite]
+    python cli.py tx-selftest --iso DISC1.iso [--scratch DIR]            (the editor against your own disc)
+    python cli.py tx-cache [--clear]                                     (where the editor's cache is; delete it)
     python cli.py self-test
 
 ``dump`` writes OUT/dump/chain0|chain1|chain2/<in-game path>. ARX-compressed
@@ -78,6 +84,56 @@ def _sources(isos):
         for c in available_chains(iso):
             have.setdefault(c, iso)
     return have
+
+
+BUILD_NAMES = {"us": "USA retail", "jp": "Japan retail", "demo": "Episode II demo (Xenosaga Freaks)",
+               "unknown": "unknown build"}
+
+
+def cmd_region(args) -> int:
+    """Which build each image is, read from the image: the boot executable's
+    serial, the game executable's sha256 against the profile's, where its text
+    lives, and how many objects each data chain holds. Reads only."""
+    import hashlib
+
+    images = [IsoImage(path) for path in args.iso]
+    rc = 0
+    for path, iso in zip(args.iso, images):
+        prof = region.region_of(iso)
+        serial = iso.boot_elf_name() or "(no boot executable)"
+        print(f"image    {path}")
+        print(f"serial   {serial}")
+        print(f"build    {prof.name}  {BUILD_NAMES.get(prof.name, prof.name)}")
+        if prof.name == "unknown":
+            print("         list, dump and browse read it; every writer refuses it "
+                  f"(known: {', '.join(sorted(region.PROFILES))})")
+            rc = 1
+        else:
+            try:
+                name, data = region.executable(iso)
+                got = hashlib.sha256(data).hexdigest()
+                same = got == prof.exe_sha256
+                print(f"exe      {name}  sha256 {got}")
+                print("         " + ("the executable the kit's addresses were read from" if same else
+                                     "NOT the executable the kit's addresses were read from: "
+                                     "the writers and the font tools refuse it"))
+                rc |= 0 if same else 1
+            except region.ElfError as e:
+                print(f"exe      {e}")
+                rc = 1
+            text = {"sbl": f"string banks (.sbl) in the {prof.lang_dir}\\ folders",
+                    "inline": "inline in the scripts (.sb), EUC-JP"}.get(prof.text, prof.text)
+            print(f"text     {text}")
+            print(f"fonts    {', '.join(prof.fonts)}")
+            print(f"battle   {prof.batdat}")
+        for chain in available_chains(iso):
+            _, entries = _entries(iso, chain)
+            packed = sum(1 for e in entries if e.compressed)
+            print(f"chain {chain}  {len(entries):,} objects" + (f", {packed} ARX-compressed" if packed else ""))
+        print()
+    if region.warn_mixed(images):
+        rc = 1
+    return rc
 
 
 def cmd_list(args) -> int:
@@ -496,6 +552,19 @@ def cmd_patch(args) -> int:
     return 0
 
 
+def cmd_statsheet_export(args) -> int:
+    """The battle HUD sheet (stat.xtx) with every sprite in the palette its draw code names."""
+    import statsheet
+
+    return statsheet.cmd_export(args.iso, None, args.out)
+
+
+def cmd_statsheet_import(args) -> int:
+    import statsheet
+
+    return statsheet.cmd_import(args.iso, None, args.png, args.out)
+
+
 def cmd_font_extract(args) -> int:
     """The region's two fonts (font0/font1 .us or .tex) as files, four PNG sheets
     each, the metrics as CSV, and the byte -> cell -> metric table of this build."""
@@ -546,10 +615,47 @@ def cmd_lang_preview(args) -> int:
     return langpack.run("preview", args)
 
 
-SELF_TESTS = ("region", "font", "toc", "txy", "pngread", "texenc", "teximport", "embedded", "recolor", "sbl", "sb", "vsf", "prj",
+def cmd_tx_build(args) -> int:
+    import txbuild
+
+    try:
+        txbuild.build(args.project, args.retail, args.out, overwrite=args.overwrite)
+    except (txbuild.tc.TxBuildError, ValueError) as e:   # BuildError, ProjectError, codec
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def cmd_tx_catalog(args) -> int:
+    import json
+
+    import txcatalog
+
+    cat = txcatalog.build_catalog(args.iso)
+    Path(args.out).write_text(json.dumps(cat, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"wrote {len(cat['rows'])} rows in {len(cat['cats'])} categories to {args.out}")
+    for note in cat["notes"]:
+        print(f"note: {note}")
+    return 0
+
+
+def cmd_tx_selftest(args) -> int:
+    import txbuild
+
+    return txbuild.selftest_all(args.iso, args.scratch)
+
+
+def cmd_tx_cache(args) -> int:
+    import txcache
+
+    return txcache.main(["--clear"] if args.clear else [])
+
+
+SELF_TESTS = ("region", "udf", "font", "toc", "txy", "pngread", "texenc", "teximport", "embedded", "recolor", "sbl", "sb", "vsf", "prj",
               "sniff", "songfx", "spu2synth", "smallfiles", "toolfind", "gui", "dialogue",
-              "minidisc", "moviesub", "textcodec", "textpack", "glyphs", "langpack", "exetext",
-              "coverage", "vif", "gltf", "xhr", "xap", "pxy", "models_sweep", "vuprog")
+              "minidisc", "moviesub", "textcodec", "textpack", "glyphs", "langpack", "statsheet", "exetext",
+              "coverage", "txplaceholder", "txscreens", "vif", "gltf", "xhr", "xap", "pxy", "models_sweep", "vuprog", "txbuild", "xtx",
+              "txeditor_page")
 
 
 def cmd_self_test(args) -> int:
@@ -591,6 +697,11 @@ def main(argv=None) -> int:
     _utf8_output()
     ap = argparse.ArgumentParser(description="Xenosaga Episode II (USA) disc extractor")
     sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("region", help="which build each image is (USA, Japan, the demo), its executable's "
+                       "hash and where its text lives; reads only")
+    p.add_argument("--iso", action="append", required=True, help="disc image (repeat for more)")
+    p.set_defaults(func=cmd_region)
 
     p = sub.add_parser("list", help="print every TOC entry")
     p.add_argument("--iso", action="append", required=True)
@@ -720,6 +831,18 @@ def main(argv=None) -> int:
     p.add_argument("--out", required=True, help="directory for font0/font1, sheet PNGs, metrics CSV")
     p.set_defaults(func=cmd_font_extract)
 
+    p = sub.add_parser("statsheet-export",
+                       help="the battle HUD sheet (stat.xtx: digits, battle words, portraits) as a PNG in its colours")
+    p.add_argument("--iso", required=True)
+    p.add_argument("--out", required=True, help="directory for stat.png, stat-unassigned.png, statsheet.json")
+    p.set_defaults(func=cmd_statsheet_export)
+
+    p = sub.add_parser("statsheet-import", help="an edited stat.png back into a stat.xtx (then: patch)")
+    p.add_argument("--iso", required=True, help="the disc the PNG was exported from")
+    p.add_argument("--png", required=True, help="the edited stat.png (1024x256)")
+    p.add_argument("--out", required=True, help="directory for stat.xtx and statsheet-out.json")
+    p.set_defaults(func=cmd_statsheet_import)
+
     p = sub.add_parser("font-rebuild", help="a font file from edited sheets (and metrics)")
     p.add_argument("--ref", required=True, help="the retail font file to start from")
     p.add_argument("--sheets", required=True, help="directory with edited sheet PNGs")
@@ -753,6 +876,32 @@ def main(argv=None) -> int:
     p = sub.add_parser("lang-preview", help="draw one line with the rebuilt font to a PNG")
     langpack.add_preview_args(p)
     p.set_defaults(func=cmd_lang_preview)
+
+    p = sub.add_parser("tx-build", help="build a translated copy of the disc from a translation-editor "
+                       "project (the editor's Build button runs this)")
+    p.add_argument("--project", required=True, help="translation-editor project (.json)")
+    p.add_argument("--retail", required=True, help="the untouched image the project was made from (only read)")
+    p.add_argument("--out", required=True, help="translated ISO to write")
+    p.add_argument("--overwrite", action="store_true", help="replace --out if it already exists")
+    p.set_defaults(func=cmd_tx_build)
+
+    p = sub.add_parser("tx-catalog", help="every translatable string of a disc as one JSON table (the "
+                       "translation editor's catalog)")
+    p.add_argument("--iso", required=True, help="an untouched Episode II disc image (only read)")
+    p.add_argument("--out", required=True, help="JSON file to write")
+    p.set_defaults(func=cmd_tx_catalog)
+
+    p = sub.add_parser("tx-selftest", help="check the translation editor against your own USA disc: every reader, "
+                       "then test builds on clones in the scratch folder, read back and deleted (a few minutes)")
+    p.add_argument("--iso", required=True, help="an untouched USA disc image of Episode II (only read)")
+    p.add_argument("--scratch", help="where the test builds are written and deleted again (default: the system's "
+                   "temporary place; on the disc image's own APFS volume they cost almost no space)")
+    p.set_defaults(func=cmd_tx_selftest)
+
+    p = sub.add_parser("tx-cache", help="where the translation editor keeps what it read from your discs, and how "
+                       "big that is; --clear deletes it (your projects are never in it)")
+    p.add_argument("--clear", action="store_true", help="delete the cache's entries")
+    p.set_defaults(func=cmd_tx_cache)
 
     p = sub.add_parser("self-test", help="run every module's self-test")
     p.set_defaults(func=cmd_self_test)

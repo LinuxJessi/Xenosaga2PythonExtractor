@@ -2,14 +2,20 @@ name: Build releases
 
 # The same triggers as the Episode I and III kits' workflows, one job per OS
 # because PyInstaller does not cross-compile:
-#   * git tag matching v*  — drafts a GitHub Release with both zips attached
+#   * git tag matching v*  — drafts a GitHub Release with the zips attached
 #   * manual workflow_dispatch — the same zips as build artefacts (no Release)
 #   * pushes to main that touch packaging/code — smoke test only, no upload
 #
-# The kit needs numpy (requirements.txt: the SPU2 music renderer), installed
-# here before the self-tests so the bundles carry it. The only other thing
-# fetched is a portable ffmpeg for movie conversion. build.py runs the
-# bundle's own self-tests after building.
+# Each OS builds two downloads (build.py --all): the Extractor kit, and the
+# Translation Editor on its own (packaging/translation-editor.spec), which
+# needs nothing from the Extractor's zip.
+#
+# The kit needs numpy (the SPU2 music renderer), fontTools and uharfbuzz (new
+# alphabets in the translation editor and langpack), all from requirements.txt.
+# They are installed here before the self-tests so the bundles carry them. The
+# only other thing fetched is a portable ffmpeg for movie conversion (the
+# Extractor's bundle only). build.py runs each bundle's own self-tests after
+# building.
 
 on:
   push:
@@ -64,11 +70,13 @@ jobs:
           Copy-Item $exe.FullName "packaging/tools/ffmpeg.exe"
 
       - name: Build
-        run: python build.py --clean
+        run: python build.py --clean --all
 
-      - name: Create zip
+      - name: Create zips
         shell: pwsh
-        run: Compress-Archive -Path "packaging/dist/Xenosaga-II-Extractor-windows" -DestinationPath "Xenosaga-II-Extractor-win64.zip"
+        run: |
+          Compress-Archive -Path "packaging/dist/Xenosaga-II-Extractor-windows" -DestinationPath "Xenosaga-II-Extractor-win64.zip"
+          Compress-Archive -Path "packaging/dist/Xenosaga-II-Translation-Editor-windows" -DestinationPath "Xenosaga-II-Translation-Editor-win64.zip"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -76,12 +84,20 @@ jobs:
           path: Xenosaga-II-Extractor-win64.zip
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Xenosaga-II-Translation-Editor-win64
+          path: Xenosaga-II-Translation-Editor-win64.zip
+          if-no-files-found: error
+
       - name: Attach to GitHub Release (tag pushes only)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           draft: true
-          files: Xenosaga-II-Extractor-win64.zip
+          files: |
+            Xenosaga-II-Extractor-win64.zip
+            Xenosaga-II-Translation-Editor-win64.zip
           generate_release_notes: true
 
   build-macos:
@@ -110,11 +126,18 @@ jobs:
           packaging/tools/ffmpeg -version | head -1
 
       - name: Build
-        run: python build.py --clean
+        run: python build.py --clean --all
 
       # ditto keeps the symlinks and exec bits inside the .app; plain zip does not.
-      - name: Create zip
-        run: ditto -c -k --keepParent "packaging/dist/Xenosaga-II-Extractor.app" "Xenosaga-II-Extractor-macos.zip"
+      - name: Create zips
+        # two downloads, each an app in a folder of its own: the Translation
+        # Editor app has its own runtime and needs no Extractor app beside it
+        run: |
+          mkdir "Xenosaga-II-Extractor-macos" "Xenosaga-II-Translation-Editor-macos"
+          mv "packaging/dist/Xenosaga-II-Extractor.app" "Xenosaga-II-Extractor-macos/"
+          mv "packaging/dist/Xenosaga-II-Translation-Editor.app" "Xenosaga-II-Translation-Editor-macos/"
+          ditto -c -k --keepParent "Xenosaga-II-Extractor-macos" "Xenosaga-II-Extractor-macos.zip"
+          ditto -c -k --keepParent "Xenosaga-II-Translation-Editor-macos" "Xenosaga-II-Translation-Editor-macos.zip"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -122,17 +145,31 @@ jobs:
           path: Xenosaga-II-Extractor-macos.zip
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Xenosaga-II-Translation-Editor-macos
+          path: Xenosaga-II-Translation-Editor-macos.zip
+          if-no-files-found: error
+
       - name: Attach to GitHub Release (tag pushes only)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           draft: true
-          files: Xenosaga-II-Extractor-macos.zip
+          files: |
+            Xenosaga-II-Extractor-macos.zip
+            Xenosaga-II-Translation-Editor-macos.zip
           generate_release_notes: true
           body: |
+            ### Two downloads
+
+            **Xenosaga-II-Extractor** is the whole kit. **Xenosaga-II-Translation-Editor**
+            is the translation editor on its own: it needs nothing from the other zip.
+
             ### macOS: first launch
 
-            The app is ad-hoc signed, not notarized. After unzipping,
-            right-click **Xenosaga-II-Extractor.app** → **Open** the first
-            time (or run `xattr -dr com.apple.quarantine Xenosaga-II-Extractor.app`).
-            After that it double-clicks normally.
+            The apps are ad-hoc signed, not notarized. After unzipping,
+            run this once in Terminal on the unzipped folder:
+            `xattr -dr com.apple.quarantine Xenosaga-II-Extractor-macos`
+            (or `Xenosaga-II-Translation-Editor-macos`), or right-click the
+            app → **Open** the first time. After that it double-clicks normally.

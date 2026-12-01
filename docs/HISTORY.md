@@ -1,7 +1,8 @@
 # Historical context: what this disc records about Episode II
 
-The extraction is also a record of how the game was built. Facts from the
-disc are reproducible with this kit; the few outside facts are linked to
+Taking the discs apart also tells you how the game was made: when the
+pieces were built, which tools were used, and who worked on what. Facts from
+the disc can be checked with this kit; the few outside facts are linked to
 their source.
 
 ## The game
@@ -24,7 +25,7 @@ it: half Episode I's machinery, half Episode III's.
 | SDK 2.7 | Sony's libraries (libkernl, libgraph, libcdvd, libpad … 2.7.x) | `PsIIlib…27x0` banners in the executable |
 | "© 2001 2004 NAMCO LTD." | the title logo | `yajima\title.bin` |
 | November 21 (year not given) | Yonesaka's check of the subtitle sample file | `movie\en\s010100.txt` |
-| December 10, 2004 | Disc 1's file system written at 12:57, Disc 2's at 13:45 | the ISO 9660 volume descriptors |
+| December 10, 2004 | Disc 1's file system written at 12:57, Disc 2's at 13:45 | the ISO 9660 volume descriptors (the disc's file-system header) |
 
 The USA build has its own name in the developers' paths: `x2` is the game,
 `x2u` the USA build (`host0:/home/xeno/vcd-f/x2u/movie/sfd.lst`).

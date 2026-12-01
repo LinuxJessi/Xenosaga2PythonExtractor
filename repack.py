@@ -33,6 +33,14 @@ given; ``patch_copy`` gives it the temporary copy).
 
 Payloads are given *uncompressed*; entries the TOC marks compressed are
 ARX-compressed automatically.
+
+UDF: the discs are ISO9660 + UDF bridge images. The console reads ISO9660;
+tools that mount or burn through UDF do not. Each in-place step
+(``patch_iso``, ``patch_fs_file``, ``relocate_fs_file``) ends with
+``sync_udf`` (``udf.py``, ported from Anzinono's xenosaga3-translation-kit by
+way of the Episode III kit). A grown image gets one more sector holding the
+UDF end anchor, the UDF partition and integrity sizes follow, and a moved or
+resized ISO9660 file gets its UDF file entry rewritten.
 """
 from __future__ import annotations
 
@@ -268,6 +276,7 @@ def patch_iso(iso_path: str | Path,
             mm.close()
     finally:
         iso.close()
+    sync_udf(iso_path, bool(extra_sectors))
     return reports
 
 
@@ -282,6 +291,46 @@ def same_file(a, b) -> bool:
         return a.exists() and b.exists() and os.path.samefile(a, b)
     except OSError:
         return False
+
+
+def sync_udf(iso_path: str | Path, grew: bool, moves: Dict[int, Tuple[int, int]] = None) -> List[str]:
+    """Bring the UDF half of ``iso_path`` in line after an in-place step: ``grew``
+    when sectors were appended (one more sector is added for the end anchor),
+    ``moves`` = {old LBA: (new LBA, new size)} for ISO9660 files whose extent
+    changed. No-op without UDF, on a dual-layer image, or when nothing changed."""
+    import udf
+    moves = dict(moves or {})
+    if not grew and not moves:
+        return []
+    iso = IsoImage(iso_path)
+    try:
+        dual, total = iso.layer2_pvd_sector is not None, iso.image_size // SECTOR
+    finally:
+        iso.close()
+    with open(iso_path, "r+b") as fh:
+        if dual or not udf.has_udf(fh):
+            return []
+        if grew:
+            fh.truncate((total + 1) * SECTOR)
+            fh.seek(16 * SECTOR + 80)
+            vol = struct.unpack("<I", fh.read(4))[0] + 1
+            fh.seek(16 * SECTOR + 80)
+            fh.write(struct.pack("<I", vol) + struct.pack(">I", vol))
+            total += 1
+        return udf.sync(fh, total, moves)
+
+
+def udf_problems(iso_path: str | Path) -> List[str]:
+    """``udf.check`` on an image (empty = its UDF half agrees with ISO9660)."""
+    import udf
+    iso = IsoImage(iso_path)
+    try:
+        files = {f.lba: f.size for f in iso.files.values() if not f.is_dir and f.layer == 0}
+        total = iso.image_size // SECTOR
+    finally:
+        iso.close()
+    with open(iso_path, "rb") as fh:
+        return udf.check(fh, total, files)
 
 
 def patch_copy(iso_path, out_iso, replacements: Dict[Tuple[int, str], bytes],
@@ -395,6 +444,8 @@ def patch_fs_file(iso_path: str | Path, name: str, data: bytes,
             print(f"patched {name}: {f.size} -> {len(data)} bytes (allocation {alloc})")
     finally:
         iso.close()
+    if len(data) != f.size and f.layer == 0:
+        sync_udf(iso_path, False, {f.lba: (f.lba, len(data))})
 
 
 def relocate_fs_file(iso_path: str | Path, name: str, data: bytes,
@@ -433,9 +484,10 @@ def relocate_fs_file(iso_path: str | Path, name: str, data: bytes,
             mm.close()
         if verbose:
             print(f"patched {name}: {f.size} -> {len(data)} bytes, relocated to sector {new_lba}")
-        return new_lba
     finally:
         iso.close()
+    sync_udf(iso_path, True, {f.lba: (new_lba, len(data))} if f.layer == 0 else {})
+    return new_lba
 
 
 def _bump_volume(mm: mmap.mmap, iso: IsoImage, sectors: int) -> None:

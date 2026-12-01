@@ -1,16 +1,9 @@
 # Xenosaga Episode II Python Extractor
 
-Unpack, browse, edit and translate **Xenosaga Episode II: Jenseits von Gut
-und Böse** (PS2, USA, SLUS-20892 / SLUS-21133) with Python. Point it at your
-own disc images and you get the game in forms your computer opens: every
-texture as PNG, **every model as a glTF file Blender opens, textured, rigged
-and animated with the game's own motion clips**, the field music as MIDI with
-a SoundFont made from the game's instruments and a WAV rendered the way the
-PS2 plays it, sound effects as WAV, cutscenes as MP4, the scene scripts as
-readable assembly, and all of the game's text as UTF-8. Then change it: paint
-over a texture, rewrite a line, or translate into an alphabet the game never
-had, and the kit writes a patched copy of the disc and checks every byte it
-wrote.
+Open up **Xenosaga Episode II: Jenseits von Gut und Böse** (PS2) on your
+computer. Look at the characters in Blender, listen to the music, read every
+line of the script, repaint a texture, or translate the whole game into your
+own language, even one written in an alphabet the game never had.
 
 <table>
 <tr>
@@ -19,53 +12,76 @@ wrote.
 <td align="center"><img src="docs/images/ingame-xs2-hindi-movie.png" height="240" alt="A Hindi subtitle over the opening movie, drawn by the game"></td>
 </tr>
 <tr>
-<td align="center"><sub>KOS-MOS and Shion, exported with their motion<br>and rendered in Blender</sub></td>
-<td align="center"><sub>Arabic in the field box, right to left<br>(PCSX2, a disc the kit rebuilt)</sub></td>
-<td align="center"><sub>Hindi subtitles in the opening movie<br>(PCSX2, the same disc)</sub></td>
+<td align="center"><sub>KOS-MOS and Shion, taken out of the game<br>with their own animation, shown in Blender</sub></td>
+<td align="center"><sub>The game speaking Arabic, right to left<br>(PS2 emulator, a disc the kit made)</sub></td>
+<td align="center"><sub>Hindi subtitles on the opening movie<br>(the same disc)</sub></td>
 </tr>
 </table>
 
-**The kit ships no game data.** You need your own copy of the discs. Every
-game picture and sound on this page was made by the kit from the USA discs or
-captured from the game running in PCSX2 on a disc the kit patched; nothing is
-retouched.
+## What is this?
 
-This is the Episode II sibling of the
-[Episode I extractor](https://github.com/LinuxJessi/Xenosaga1PythonExtractor)
-and the [Episode III extractor](https://github.com/LinuxJessi/Xenosaga3PythonExtractor),
-built the same way, with code borrowed from both where the formats are shared
-(each borrowed module says so at the top). *New here?
-[docs/TOUR.md](docs/TOUR.md) walks through everything the kit does, with
-examples.*
+A free toolkit that reads your own copy of the game and turns what is inside
+into ordinary files: pictures you can open in any image viewer, 3D models for
+Blender, music and voices you can play, movies, and the game's text as plain
+text you can edit. When you change something, the kit writes a new copy of
+the disc with your change in it. It checks every byte it wrote, and it never
+touches your original.
 
-**Contents:** [Quick start](#quick-start) · [What it does](#what-it-does) ·
-[Models](#models) · [Animation](#animation) ·
-[Changing textures](#changing-textures) · [Translating](#translating-into-another-alphabet) ·
-[Text coverage](#text-coverage) · [Audio samples](#audio-samples) ·
+**Bring your own discs.** The kit contains no game data. You need the USA
+discs (SLUS-20892 and SLUS-21133); the Japanese discs and the *Xenosaga
+Freaks* demo can be read too. Every picture and sound on this page was made
+by the kit, or captured from the game running in PCSX2 (the PS2 emulator)
+from a disc the kit changed. Nothing is retouched.
+
+This kit has two siblings, built the same way:
+[Episode I](https://github.com/LinuxJessi/Xenosaga1PythonExtractor) and
+[Episode III](https://github.com/LinuxJessi/Xenosaga3PythonExtractor).
+New here? **[The tour](docs/TOUR.md)** shows everything the kit does, with
+real examples.
+
+**Contents:** [Getting started](#getting-started) ·
+[What you can do](#what-you-can-do) · [Models](#models) ·
+[Animation](#animation) · [Changing textures](#changing-textures) ·
+[Translating the game](#translating-the-game) ·
+[Another alphabet](#translating-into-another-alphabet) ·
+[Audio samples](#audio-samples) ·
 [Movies, fonts and menus](#movies-fonts-and-menus) · [The window](#the-window) ·
-[Regions](#regions-and-the-demo-disc) · [Still open](#still-open) · [Docs](#docs) ·
-**[Fun facts](docs/FUN-FACTS.md)**
+[Other discs](#regions-and-the-demo-disc) · [Good to know](#good-to-know) ·
+[All the guides](#docs) · **[Fun facts](docs/FUN-FACTS.md)**
 
-## Quick start
+## Getting started
 
-**The app.** Version tags build a bundle for Windows and macOS with GitHub
-Actions (`.github/workflows/release.yml`), attached to the release on the
-Releases page: `Xenosaga-II-Extractor-win64.zip` and
-`Xenosaga-II-Extractor-macos.zip`. They carry Python, the packages and ffmpeg,
-so nothing else needs installing. On **Windows**, right-click the zip ▸
-Extract All, open the folder and double-click `Xenosaga-II-Extractor.exe`
-(`START HERE.txt` beside it says the same). The program is not code-signed, so
-the first time Windows may say "Windows protected your PC": click More info ▸
-Run anyway. On **macOS** the app is ad-hoc signed, not notarized: the first
-time, right-click it and choose Open.
+**The easy way: download the app.** On the Releases page, download
+`Xenosaga-II-Extractor-win64.zip` (Windows) or
+`Xenosaga-II-Extractor-macos.zip` (Mac). Everything it needs is inside;
+there is nothing else to install.
 
-**From a source checkout**, double-click `launch.command` (macOS),
+* **Windows:** right-click the zip, choose *Extract All*, open the folder and
+  double-click `Xenosaga-II-Extractor.exe`. The first time, Windows may say
+  "Windows protected your PC", because the app is not signed by a paid
+  certificate. Click *More info*, then *Run anyway*.
+* **Mac:** the first time, right-click the app and choose *Open*.
+
+The app opens as a page in your web browser. It finds your disc images by
+itself and shows one card for each job (more [below](#the-window)). A good
+first run is the three **Start here** cards, in order: *Unpack the discs*,
+*Check the unpacked files*, *Convert to files you can open*. Then open the
+`browse` folder it made.
+
+**Just want to translate?** Double-click `translate.command` (Mac),
+`translate.bat` (Windows) or `translate.sh` (Linux), and the translation
+editor opens on its own. More in [Translating the game](#translating-the-game).
+
+<details>
+<summary><b>Running from the source code, or from a terminal</b></summary>
+
+From a copy of this repository, double-click `launch.command` (Mac),
 `launch.bat` (Windows) or `launch.sh` (Linux), or run `python gui.py`. The
-launchers install the packages into `.venv/` on first run if your Python lacks
-them. The window opens as a local page in your browser, finds your disc images
-and has one card per command ([below](#the-window)).
+first time, the launcher installs what it needs into a `.venv/` folder.
+`python build.py --editor` builds the translation editor as an app of its
+own, and `python build.py --all` builds both apps.
 
-**From a terminal** (Python 3.9 or newer):
+From a terminal (Python 3.9 or newer):
 
 ```sh
 python -m pip install -r requirements.txt     # once: numpy, fontTools, uharfbuzz
@@ -73,48 +89,45 @@ python cli.py dump    --iso "Disc 1.iso" --iso "Disc 2.iso" --out out/ --code
 python cli.py browse  --out out/
 ```
 
-`dump` unpacks both discs into `out/dump/chain0` (shared by both discs),
-`chain1` (Disc 1) and `chain2` (Disc 2), with `out/manifest.csv` listing every
-object, its sector, size, sha1 and kind (9,043 objects on the two USA discs).
-`browse` converts the dump into `out/browse/`, the folder you open; pick parts
-with `--kinds textures,models,xtx,fonts,text,scripts,audio,music,images,movies,small`.
-`python cli.py verify --out out/` re-hashes a dump against its manifest.
-ffmpeg (movies, voice clips) is used when found. Every module that makes a
-claim has a `--self-test`, and `python cli.py self-test` runs them all.
+`dump` unpacks both discs into `out/dump/`, with a list of every file in
+`out/manifest.csv` (9,043 on the two USA discs). `browse` turns that into
+`out/browse/`, the folder you actually open; `--kinds` picks only some
+parts (`textures,models,xtx,fonts,text,scripts,audio,music,images,movies,small`).
+`python cli.py verify --out out/` re-checks a dump against its list.
+ffmpeg is used for movies and voices when it is found.
 
-## What it does
+`python cli.py self-test` runs every check the kit has.
+`python cli.py tx-selftest --iso "Disc 1.iso"` checks the translation editor
+against your disc (about five minutes), and `python cli.py tx-cache` shows or
+clears the editor's cache. What `browse` writes, folder by folder:
+[docs/BROWSING.md](docs/BROWSING.md).
 
-| | Command | What you get | More |
-|---|---|---|---|
-| **Disc** | `list`, `dump`, `verify` | both discs unpacked by chain, a manifest with every object's sector, size, sha1 and kind; `--code` also copies the executables and IOP modules | [BROWSING](docs/BROWSING.md) |
-| **Textures** | `browse --kinds textures` | every `.txy` page as PNG, 65,938 of them, named the way the artists named them (`shion00_hair`, `kosmos00_face`), plus 1,333 pages from inside effect files | [BROWSING](docs/BROWSING.md), [FORMATS](docs/FORMATS.md) |
-| **UI sheets** | `browse --kinds xtx` | the 85 `.xtx` sheets: citizen portraits, item cards, the title menu words | [FORMATS](docs/FORMATS.md) |
-| **Fonts** | `font-extract`, `font-rebuild` | the four glyph sheets of each font as PNG, the proportional metrics, the byte-to-cell table; and a font file rebuilt from edited sheets | [MODDING](docs/MODDING.md) |
-| **Models** | `browse --kinds models`, `model` | all 944 `.pxy` meshes as `.glb`: mesh, UVs, textures inside the file, vertex colours, skin weights, and for 562 an armature whose bones sit on the mesh | [BLENDER](docs/BLENDER.md), [MODELS](docs/MODELS.md) |
-| **Animation** *(new)* | `model --motion`, `browse` | the `.xap` body and `.fap` face clips as glTF animations, one action per clip at 30 fps: all 4,340 clips on the disc decode, and 142 of the 944 models get their motion automatically | [MOTION](docs/MOTION.md) |
-| **Texture import** *(new)* | `texture-import` | painted PNGs, UI sheets and images inside a `.glb` (after a trip through Blender) written back into a copy of the disc, into every copy of the same picture, with shared palettes kept intact; every write decoded again from the new image | [MODDING](docs/MODDING.md#editing-textures-texture-import) |
-| **Text** | `text-export`, `text-import` | all the game's text as editable UTF-8 and back: 9,699 dialogue strings in 465 banks, 903 menu strings, the 1,085 battle names and descriptions, quest and citizen text, 45 subtitle files, the save's title in the memory-card browser, and the 416 battle banners; each kind checked against its own limit | [MODDING](docs/MODDING.md#text-text-export--text-import) |
-| **Executable strings** | `exe-export`, `exe-import` | the strings in the game's code (`Saving...`, the memory-card and disc-change prompts): 3,498 in SLUS_208.92, 678 in OV01, 47 in OV02, rewritten in place | [MODDING](docs/MODDING.md#executable-strings-exe-export--exe-import) |
-| **Text coverage** *(new)* | `text-coverage --verify` | every place the game shows text, counted from your discs, and what the kit does with it; `--verify` checks that every unedited tree imports as no change | [MODDING](docs/MODDING.md#what-is-covered-text-coverage) |
-| **New alphabets** *(new)* | `lang-scan`, `lang-encode`, `lang-preview` | a translation shaped with HarfBuzz, its glyphs drawn into both fonts, the text written as glyph codes, right-to-left lines ordered and wrapped; Arabic, Hindi and Amharic seen in the running game | [ALPHABETS](docs/ALPHABETS.md) |
-| **Dialogue in play order** | `dialogue --voice` | 8,318 lines (text boxes, messages, choices, timed event lines, battle lines) from 363 scripts with speakers and branches; the 45 movies' subtitles and 80 real-time events as `.srt`; one WAV per timed voice line | [DIALOGUE](docs/DIALOGUE.md) |
-| **Scene scripts** | `sb`, `natives`, `browse --kinds scripts` | all 465 scene and map scripts disassembled, every native call named (`talk.msgDtl`, `runtime.mapChange`), every spoken line inline | [SCRIPTS](docs/SCRIPTS.md) |
-| **Music** | `browse --kinds music` | the 31 field and menu songs as MIDI, a SoundFont 2 from the song's own samples, and a WAV rendered from KORG's driver rules and the SPU2's reverb (`spu2synth.py`) | [MUSIC](docs/MUSIC.md) |
-| **Sound effects** | `browse --kinds audio` | 3,733 named samples from 1,074 KORG banks, as WAV with loop points | [FORMATS](docs/FORMATS.md) |
-| **Movies** | `browse --kinds movies` | `.sfd` cutscenes and `.ipu` monitor clips as MP4 (stereo, or the AC3 5.1 track with `--movie-audio`), `.adx` voices as WAV | [BROWSING](docs/BROWSING.md) |
-| **Small files** | `browse --kinds small` | boot screens, title logos, the save icon, the battle database's strings, and a table of what every side file is | [small-files](docs/research/small-files.md) |
-| **Recolour** | `recolor` | a hue shift of named textures in every copy on the disc (KOS-MOS's hair, pink), with a before/after preview | [MODDING](docs/MODDING.md#recolouring-textures-recolor) |
-| **Patch any file** | `patch` | replace objects in a copy of the disc; `--grow` relocates one that outgrows its slot past the end of the image | [MODDING](docs/MODDING.md#any-file-patch) |
-| **Japanese discs, *Xenosaga Freaks*** | the reading commands | the Japanese release (SLPS_253.68 / .69) and the 2004 demo on *Xenosaga Freaks* read too; text is edited in place there | [below](#regions-and-the-demo-disc) |
-| **The window** | `gui.py`, `build.py` | a local page with a card per command, built from the CLI itself; `build.py` makes the standalone app | [below](#the-window) |
+</details>
+
+## What you can do
+
+| | What you get | Read more |
+|---|---|---|
+| **Look at the textures** | every picture painted onto the game's models and maps, as PNG: 65,938 of them, named the way the artists named them (`shion00_hair`, `kosmos00_face`) | [BROWSING](docs/BROWSING.md) |
+| **Open the models in Blender** | all 944 models (characters, enemies, rooms) as 3D files, with their textures, and a posable skeleton for 562 of them | [BLENDER](docs/BLENDER.md), [MODELS](docs/MODELS.md) |
+| **Watch them move** | the game's own animations attached to the models: all 4,340 clips on the disc read | [MOTION](docs/MOTION.md) |
+| **Repaint a texture** | paint over any PNG, give it back, and get a disc copy with your picture in every place the game keeps it | [MODDING](docs/MODDING.md#editing-textures-texture-import) |
+| **Recolour a character** | a quick colour shift of named textures (KOS-MOS's hair, pink), with a before-and-after preview | [MODDING](docs/MODDING.md#recolouring-textures-recolor) |
+| **Translate the game** | every line in one page, checked as you type, built into a playable disc with one button; 382 languages to choose from | [TRANSLATING](docs/TRANSLATING.md) |
+| **Use a new alphabet** | Arabic, Hindi, Korean, Amharic… drawn into the game's own font; Arabic, Hindi and Amharic seen in the running game | [ALPHABETS](docs/ALPHABETS.md) |
+| **Edit the text by hand** | all the game's text as plain UTF-8 files and back: dialogue, menus, battle names, quests, subtitles, the save prompts | [MODDING](docs/MODDING.md#text-text-export--text-import) |
+| **Read the script in order** | 8,318 lines of dialogue in play order, with speakers and choices; subtitles as `.srt`; a sound file for each spoken line | [DIALOGUE](docs/DIALOGUE.md) |
+| **Read the scene scripts** | the 465 little programs that run each scene, turned into readable text | [SCRIPTS](docs/SCRIPTS.md) |
+| **Hear the music** | the 31 field and menu songs as MIDI, with the game's own instruments as a SoundFont, and as a WAV played the way the PS2 plays it | [MUSIC](docs/MUSIC.md) |
+| **Sound effects and movies** | 3,733 sound effects as WAV; the cutscenes as MP4 | [BROWSING](docs/BROWSING.md) |
+| **Fonts, menus and the battle screen** | the game's letters, menu pictures and battle-screen pieces as PNG, and back | [MODDING](docs/MODDING.md), [FORMATS](docs/FORMATS.md) |
+| **Replace any file** | swap any file on the disc for your own; a file that grows is moved to the end of the disc | [MODDING](docs/MODDING.md#any-file-patch) |
 
 ## Models
 
-Every picture below is a `.glb` the kit wrote, rendered in Blender, textured as
-the game stores it. The figures stand in the bind pose here (the
-[next section](#animation) shows them moving). Source models are under
-`model/char/pc`, `model/char/npc` and `model/map`; the render script is
-[docs/gallery/render_gallery.py](docs/gallery/render_gallery.py).
+Every picture below is a model the kit wrote, opened in Blender and rendered,
+with the textures exactly as the game stores them. The figures stand in their
+resting pose here; the [next section](#animation) shows them moving.
 
 ### Playable characters
 
@@ -124,7 +137,8 @@ the game stores it. The figures stand in the bind pose here (the
 
 ### Notable NPCs
 
-Captions are the model file names; the kit does not carry character names for these.
+These are captioned with their file names; the kit does not carry character
+names for them.
 
 | <img src="docs/images/gallery/albelt00.jpg" width="140" alt="albelt00"> | <img src="docs/images/gallery/gaignun00.jpg" width="140" alt="gaignun00"> | <img src="docs/images/gallery/yuri00.jpg" width="140" alt="yuri00"> | <img src="docs/images/gallery/febronia00.jpg" width="140" alt="febronia00"> | <img src="docs/images/gallery/kirsch00.jpg" width="140" alt="kirsch00"> |
 | :---: | :---: | :---: | :---: | :---: |
@@ -142,68 +156,59 @@ Captions are the model file names; the kit does not carry character names for th
 | <img src="docs/images/gallery/E2_KUK06.jpg" width="440" alt="E2_KUK06"><br>`E2_KUK06` | <img src="docs/images/gallery/E2_UZU01.jpg" width="440" alt="E2_UZU01"><br>`E2_UZU01` |
 | <img src="docs/images/gallery/E2_SUI06.jpg" width="440" alt="E2_SUI06"><br>`E2_SUI06` | |
 
-Maps are shown from a raised three-quarter view with their sky shells hidden
-and back faces culled, so the outer walls do not hide the rooms.
+The maps are seen from above at an angle, with the sky and the outside of the
+walls hidden so you can see into the rooms.
+
+**Try it:** in the app, the *Convert to files you can open* card writes
+every model; *Export one 3D model for Blender* writes just one.
 
 ```sh
-python cli.py browse --out out/ --kinds models          # all of them, with their motion
+python cli.py browse --out out/ --kinds models          # all of them, with their animation
 python cli.py model  --iso "Disc 1.iso" --path 'model\char\pc\kosmos00.pxy' --out kosmos00.glb   # just one
 ```
 
-Open a `.glb` with File ▸ Import ▸ glTF 2.0 and switch the viewport to
-Material Preview; [docs/BLENDER.md](docs/BLENDER.md) lists the three things
-that trip people up on a first look, and what has not been checked against the
-running game.
+In Blender, choose *File ▸ Import ▸ glTF 2.0*, pick the `.glb` file, and switch
+the view to *Material Preview* to see the textures.
+[docs/BLENDER.md](docs/BLENDER.md) walks you through it and lists the three
+things that surprise people the first time.
 
 ## Animation
 
 <img src="docs/images/front/motion-kosmos-shion-walk.gif" width="300" align="right" alt="KOS-MOS and Shion playing clip 1 of their field motion files, rendered in Blender from the kit's .glb files">
 
-The motion files are decoded. Each `.xap` (body) and `.fap` (face) clip
-becomes one glTF animation on the model's armature, read the way the
-executable reads it: the key types, the compensated joint transforms and the
-two roots, written at 30 keys per second. All 4,340 clips in the 550 motion
-files decode, and `browse` gives 142 models their same-named clips.
+The game's animations come out too. Every body and face animation becomes an
+action in Blender, attached to the character's skeleton, so you can press
+play. All 4,340 animations on the disc can be read, and 142 models get theirs
+attached automatically.
+
+On the right, KOS-MOS and Shion play the first clip of their field animation
+files, straight from the kit's files. The game does not name its animations,
+so "walk" is just what this one looks like.
+
+Two things to know: hair, coats and skirts stay stiff, because the game moves
+them with a physics simulation the kit does not have yet; and nobody has
+compared the animations side by side with the running game yet.
 
 ```sh
 python cli.py model --iso "Disc 1.iso" --path 'model\char\pc\shion00.pxy' --out shion00.glb \
        --motion 'motion\shion00.xap#0,1,2' --motion 'yamamoto\mot\shio00.xap#0,1' --face
 ```
 
-The loop on the right is KOS-MOS and Shion playing slot 1 of their field
-motion files (`motion/kosmos00#01`, `motion/shion00#01`), straight from the
-kit's `.glb` files. The kit reads its files back (joints within 5e-7 of its
-own pose, loops closed), the Khronos glTF validator reports no errors,
-warnings or infos on them, and Blender's import check finds every action,
-bone transform and frame range as written.
-`tools/demo/motion.sh` runs the exports and those checks, and
-[docs/gallery/render_motion_preview.py](docs/gallery/render_motion_preview.py)
-renders the loop. "Walk-like" is the kit's word for
-this clip; the game's names for the slots are not known, and none of this
-has been compared with the running game. Hair, coats and skirts do not
-swing, because the game simulates them and the kit does not.
-More in [docs/MOTION.md](docs/MOTION.md).
+How the animations were decoded and checked: [docs/MOTION.md](docs/MOTION.md).
 
 <br clear="right">
 
 ## Changing textures
 
-Paint over any PNG `browse` wrote, or over an image inside a model in Blender,
-and give the folder back:
+Paint over any picture the kit gave you, in any paint program, or inside a
+model in Blender, and hand the folder back. The kit finds what you changed
+and writes it into a new copy of the disc.
 
-```sh
-cp -R out/browse edited/                                           # paint in the copy
-python cli.py texture-import --iso "Disc 1.iso" --tree edited/ --dry-run
-python cli.py texture-import --iso "Disc 1.iso" --tree edited/ --out modded.iso --preview prev/
-```
-
-`texture-import` compares every PNG with what the disc decodes to and writes
-only the ones that differ, into a copy of the disc. The game stores the same
-picture many times under different names: KOS-MOS's hair is in four files,
-each with its palette somewhere else, and one edit reaches all of them. Shared
-palettes are kept intact for the other textures that read them. Before the
-copy gets its name, every replaced object is read back and decoded: edited
-entries must show the planned picture, every other entry its original.
+The game keeps the same picture in several places. KOS-MOS's hair, for
+example, is stored in four files, each with its colour list somewhere else.
+The kit changes every copy, and it keeps the colours other pictures share
+intact. Before the new disc gets its name, the kit reads back everything it
+wrote and checks that your pictures, and only your pictures, changed.
 
 ![KOS-MOS from the retail disc and from the modded copy, front and back, rendered in Blender after re-extracting the copy](docs/images/front/texture-kosmos-full.jpg)
 
@@ -211,116 +216,120 @@ entries must show the planned picture, every other entry its original.
 
 <img src="docs/images/front/texture-title-menu.png" width="560" alt="The title menu sheet, retail and with the words tinted gold">
 
-*Both are re-extracted from the modded copy of Disc 1, not from the edited
-files: the hair turned pink (the hair, its shine and the hair drawn on her face
-pictures, in all four of her texture files), the arm texture and
-a ring painted on her chest texture through a `.glb` round trip, and the title
-menu sheet `yajima\titleobj.xtx` tinted gold. `tools/demo/texture-import.sh`
-makes this copy (the renders: [docs/gallery/render_bind_pose.py](docs/gallery/render_bind_pose.py)); its checks pass (18 changed entries in 5 files, every
-unrelated object byte-identical), and `--verify-roundtrip` re-encodes all
-69,482 texture entries and 73 UI sheets of each USA disc byte-identically.
-The copy has not yet been booted in PCSX2.*
+*Both pictures were taken back out of the changed disc, not from the edited
+files: KOS-MOS's hair turned pink in all four of her texture files, green
+arms and a yellow ring painted on in Blender, and the title menu's words
+tinted gold. This disc copy has not been played in the emulator yet; the
+older `recolor` command's gold title menu has.*
 
-The rules (sweeps, palettes, alpha, mip levels, models from Blender) are in
-[docs/MODDING.md](docs/MODDING.md#editing-textures-texture-import). The older
-`recolor` command still does a quick hue shift; its title-menu recolour is
-the one texture change seen in the running game so far.
+```sh
+cp -R out/browse edited/                                           # paint in the copy
+python cli.py texture-import --iso "Disc 1.iso" --tree edited/ --dry-run
+python cli.py texture-import --iso "Disc 1.iso" --tree edited/ --out modded.iso --preview prev/
+```
+
+The first command line only reports what would change; the second writes the
+new disc and a folder of previews. The rules (colour lists, see-through
+parts, models from Blender):
+[docs/MODDING.md](docs/MODDING.md#editing-textures-texture-import).
+
+## Translating the game
+
+**The translation editor** is the easy way, for any language. It shows every
+line of the game in one page, sorted by where it appears and who says it.
+You type your translation next to the English; it checks each line as you
+type and shows how it will look in the game's own font. When you are done,
+press **Build** and you get a disc that plays in your language. No
+programming needed.
+
+* 382 languages to choose from, from French to Cherokee.
+* Letters the game's font lacks (French `œ`, Polish `ł`…) are added for you,
+  at the size of the game's own letters. A whole new alphabet is drawn from a
+  font on your computer.
+* Length guides, automatic backups, and a **Check project** button that
+  looks over everything before you build.
+* Projects in Hindi, Chinese, Cherokee, Arabic and Korean were built with it
+  and played in the emulator. Arabic and N'Ko are drawn with their letters
+  joined, the way they are written.
+
+| | |
+|---|---|
+| ![Korean in the Episode I data prompt, with Yes and No](docs/images/ingame-xs2-korean-prompt.jpg) | ![Korean in the opening scene](docs/images/ingame-xs2-korean-cutscene.jpg) |
+| *Korean menus* | *Korean in the opening scene* |
+| ![Arabic and N'Ko lines in the game, the letters joined](docs/images/ingame-xs2-arabic-nko-joined.png) | ![Korean in the first field window](docs/images/ingame-xs2-korean-field.jpg) |
+| *Arabic and N'Ko, joined* | *Korean in a field window* |
+
+![The translation editor: places in the game, the English field dialogue, and a French line with its warning and preview in the game's font](docs/images/editor-translating.png)
+
+*The editor: places in the game on the left, the English and your
+translation in the middle, a preview in the game's font underneath.*
+
+<img src="docs/images/editor-language-setup.png" width="640" alt="Language setup for Polish: 16 letters the game font lacks are added from DejaVu Sans, which comes with the kit, with a test sentence drawn in the game's font">
+
+*Starting a project: pick your language, and the editor says which letters
+it will add and shows a test sentence in the game's font.*
+
+**Start here:** [docs/TRANSLATING.md](docs/TRANSLATING.md), a step-by-step
+guide for beginners. Every detail of the editor is in
+[docs/TRANSLATION-EDITOR.md](docs/TRANSLATION-EDITOR.md).
+
+To open it: the **Translation editor** button in the app, or
+`translate.command` / `.bat` / `.sh`. It will also be a download of its own
+(`Xenosaga-II-Translation-Editor`) from the next release on.
+
+**Two discs, one translation.** Disc 1 and Disc 2 share almost all their
+text; only the movie subtitles differ. Translate Disc 1, export your work,
+and import it into a Disc 2 project.
+
+**Prefer plain text files?** `text-export` writes every kind of text as UTF-8
+files you can edit in anything, and `text-import` puts them back, refusing
+any line that would not fit or that the font cannot draw.
+`text-coverage` lists every place the game shows text and which tool writes
+each one ([MODDING](docs/MODDING.md#what-is-covered-text-coverage)). The
+editor uses the same code underneath.
 
 ## Translating into another alphabet
 
-The USA build draws text from a bitmap font with Latin letters only. The kit
-does everything another script needs at build time: `lang-scan` shapes the
-translation with HarfBuzz and a TrueType font and draws the glyphs it uses
-into free cells of both fonts, `lang-encode` writes the tree back with those
-glyphs as codes (right-to-left lines reordered, wrapped, every byte limit
-checked), and `patch` and `text-import` put fonts and text on a copy of each
-disc. The room is 246 codes, 181 of them proportional.
+The USA game only knows Latin letters. To show another script, the kit
+draws the letters your translation needs into empty slots of the game's own
+font, then writes your text using those slots. It handles the hard parts for
+you: letters that change shape when joined (Arabic), right-to-left lines,
+and line wrapping. When a language needs more letters than the font has
+room for (Korean, Chinese), the build opens up extra rows of the font, up
+to 3,255 letters.
 
-A test disc (LANGTEST) with Arabic, Hindi, Georgian and Amharic was built with
-kit commands only (`tools/langtest/langtest.sh`) and played in PCSX2 2.9.175.
-These are captures from it, drawn by the game itself. The disc was booted
-twice, a first build and a rebuild after review fixes; the Arabic and Hindi
-captures are of the rebuild, the two Amharic ones of the first build (the
-rebuild draws the same Amharic bitmaps, on codes one cell further on, and
-was not captured there):
+To prove it works, a test disc with Arabic, Hindi, Georgian and Amharic was
+built and played in the emulator. These are pictures of the game drawing them:
 
 | | |
 |---|---|
 | ![Arabic: a two-line message in the field box, right to left](docs/images/ingame-xs2-arabic-smsg.png) | ![Hindi: a line of a real-time cutscene, centred](docs/images/ingame-xs2-hindi-cfe.png) |
-| Arabic, two lines in the field box, on one right edge | Hindi, a real-time cutscene line |
+| Arabic, two lines in the field message box | Hindi, a line in a cutscene |
 | ![Amharic: the save screen's title](docs/images/ingame-xs2-amharic-save.png) | ![Amharic: the Saving message from the executable](docs/images/ingame-xs2-amharic-saving.png) |
-| Amharic, the save screen's title (a menu string) | Amharic, `Saving...`, a string in the game's code |
+| Amharic, the save screen's title | Amharic, the "Saving..." message |
 
 <img src="docs/images/front/lang-new-cells.png" width="380" align="right" alt="The 144 glyph cells lang-scan drew for the LANGTEST disc: Arabic, Devanagari, Georgian and Ethiopic">
 
-**Seen in the game:** Arabic in the field message box (joined, right to left),
-Hindi movie subtitles and cutscene lines, Amharic on the save screen and in
-`Saving...`. **Failed:** the party names of the field menu draw blank, in any
-script; the name boxes are at fault, not the codes (the Georgian codes draw in
-the field box on a test build). **Not reached:** the battle screen. The
-merged release builds a LANGTEST image byte-identical to the rebuild that was
-played, and its verifier passes (16 translated strings exact, 12,779 untouched
-strings and 4,222 executable strings unchanged).
-
-On the right, the 144 cells `lang-scan` drew into both fonts for that disc.
-`lang-preview` shows a line without the game:
+On the right are the 144 letters the kit drew into the font for that test
+disc. You can also preview a line without starting the game:
 
 <img src="docs/images/front/lang-preview-lines.png" width="470" alt="lang-preview output: an Arabic field line, a Hindi subtitle, the Amharic Saving message and a Georgian name">
 
 <br clear="right">
 
-The whole procedure, the room and how the engine draws text:
-[docs/ALPHABETS.md](docs/ALPHABETS.md). USA discs only; the Japanese build
-reads its bytes differently.
-
-## Text coverage
-
-`text-export` writes every kind of text the game keeps as text into one tree
-of UTF-8 files; edit the lines, keep the `### NNNN` markers and the game's
-codes (`[Speaker]`, `\n`, `$zoom13;`), and `text-import` writes a patched copy. What
-you type is read the way the build reads it (on the USA discs `é` is one
-Latin-1 byte), and a character the disc's font cannot draw is refused with
-the reason. The tree carries a manifest of the disc it came from, so
-`text-import` refuses another disc or an already patched one unless you pass
-`--rebase`. Executable strings go last (`exe-import`), because afterwards the
-executable is no longer the retail one.
-`text-coverage` lists every place the game shows text and what the kit does
-with each, counted from your discs (it marks the picture rows `export only`,
-since no text tool writes them, and says in each row's note when
-`texture-import` does):
-
-```sh
-python cli.py text-coverage --iso "Disc 1.iso" --iso "Disc 2.iso" --verify
-```
-
-| Text | On the USA discs | Writes back |
-|---|---|---|
-| dialogue and scene text | 465 banks, 9,699 strings | `text-import`; a bank may grow within its loader's room (`--grow`) |
-| menus, item, skill and location names, help, the Skill Tutorial | 3 `.txd` files, 903 strings | within the file's sectors; slot placeholders and tutorial commands guarded |
-| battle names, descriptions and messages | `batdat.us`, 1,085 strings | strings grow within the file's sectors, the rest of their section moves down |
-| battle banners (`bat.namePut`) | 1,363 calls, 416 names in 113 banks | in the bank files |
-| quest, citizen and treasure text | 6 files | each text within its field |
-| movie subtitles | 45 files | within what the retail subtitles reach |
-| the save's title in the memory-card browser | `carddata.bin` | in place |
-| strings in the executables | 3,498 + 678 + 47 | `exe-import`, in place, run last |
-| words drawn into pictures | UI sheets, texture pages, the title menu | `texture-import` (sheets whose palette is solved) |
-| words drawn into JPEG pages and video | "The Story So Far", staff roll | not written by the kit |
-
-`--verify` exports every text and executable string and plans an import of the
-unedited trees onto each disc: each plan must change nothing, and on both USA
-discs none does. An edit of one string of every kind, imported onto a copy of
-Disc 1 and exported again, came back exactly, and the copy differed from the
-retail disc in 15 sectors, all in the edited files and the tables of contents.
-That copy has not been booted. What you can type, each kind's
-limit and the battle banners: [docs/MODDING.md](docs/MODDING.md#text-text-export--text-import).
+**What did not work yet:** the party names in the field menu stay blank in
+any new script, and the battle screen was not reached in the test. The
+whole story, step by step: [docs/ALPHABETS.md](docs/ALPHABETS.md). This works
+on the USA discs only.
 
 ## Audio samples
 
-Press play: these are the kit's own output from Disc 1. The five songs are
-25-second excerpts of `spu2synth.py` rendering the game's MIDI through its own
-KORG samples and the SPU2 reverb (a render, not a recording). The last clip
-holds three voice lines from real-time cutscenes and two sound effects. The
-picture behind each song is the kit's render of a map, not where the song plays.
+Press play. These all came out of the kit, from Disc 1. The five songs are
+25-second excerpts of the game's music played through its own instruments,
+the way the PS2's sound chip plays them (a recreation by the kit, not a
+recording of the console). The last clip has three spoken lines and two
+sound effects. The picture behind each song is a map from the game, not
+necessarily where the song plays.
 
 **001 Milchia** · `music/001_milchia`
 
@@ -343,154 +352,128 @@ https://github.com/user-attachments/assets/0699e143-11b2-403c-bb2b-5ecea38d630c
 https://github.com/user-attachments/assets/0cea13f0-e4ea-4aeb-96f4-bf66825a333b
 
 **Voices and effects**: "KOS-MOS…", "Thank you." (event `S05_06_05`), "Oh, be a man
-already!" (event `S05_02_00`), and cues CFS00004 and CFS00010 from `CFS_SE.vsf`
+already!" (event `S05_02_00`), and sound effects CFS00004 and CFS00010
 
 https://github.com/user-attachments/assets/ae93d8b2-e8d7-42c3-921b-201742139347
 
-The same clips as MP3 files are in [docs/samples/](docs/samples/), and
-[docs/gallery/make_audio_videos.py](docs/gallery/make_audio_videos.py) makes
-these videos from them. [docs/MUSIC.md](docs/MUSIC.md) says how the renders
-were checked against a game rip and where they still differ. The full sets
-(music, sound banks, every cutscene voice line) come out of
-`browse --kinds music,audio` and `dialogue --voice` on your own disc.
+The same clips are in [docs/samples/](docs/samples/) as MP3 files. How close
+the music comes to the real console, and where it still differs:
+[docs/MUSIC.md](docs/MUSIC.md). The full sets (every song, every sound bank,
+every spoken cutscene line) come out of your own disc.
 
 ## Movies, fonts and menus
 
 | | |
 |---|---|
 | <img src="docs/images/tour/movie_s010100.jpg" width="400" alt="A frame from the opening movie"> | <img src="docs/images/tour/ui_sheets.png" width="400" alt="Two citizen portraits, a dialogue-box sheet and the title menu words"> |
-| A frame of `s010100.sfd.mp4`, the opening (`browse --kinds movies`) | UI sheets: citizen portraits, interface pieces, the title menu words (`--kinds xtx`) |
+| A frame of the opening movie | Menu pictures: citizen portraits, window pieces, the title menu words |
 | <img src="docs/images/tour/font_sheet.png" width="300" alt="font0 glyph sheet 0"> | <img src="docs/images/tour/synopsis.jpg" width="400" alt="The Story So Far screen"> |
-| Sheet 0 of the main font (`font-extract`) | "The Story So Far", one of the full-screen JPEGs (`--kinds images`) |
+| One page of the game's main font | "The Story So Far", one of the full-screen pictures |
 | <img src="docs/images/tour/textures_kosmos.png" width="400" alt="KOS-MOS hair, body, face, eye, arm and leg textures"> | <img src="docs/images/tour/recolor_preview.png" width="400" alt="KOS-MOS hair and face textures, blue before and pink after"> |
-| KOS-MOS's texture pages, enlarged (`--kinds textures`) | `recolor --dry-run --preview`: her hair, before and after |
+| KOS-MOS's textures, enlarged | A recolour preview: her hair, before and after |
 
 ## The window
 
 ![The kit's window: a card per command, the dump card open, the environment panel on the right](docs/images/front/gui-window.png)
 
-`python gui.py`, or a double-click on a launcher, opens this page on
-127.0.0.1. There is one card per command, 22 in all, grouped by goal:
-**Start here** (unpack the discs, check them, convert to files you can open),
-then look at one thing, change pictures, change text, fonts and whole files,
-translate into a new alphabet, and developer tools. Each card says in plain
-words what it needs and what it makes, and after a run where the output went,
-with a button that shows it in Finder or Explorer; cards that edit the game are
-marked "new disc copy". The cards are built from `cli.py`'s own parser, so a
-new command appears on its own; each field gets a picker for disc
-images and folders, "Show command" prints the command line it will run, and
-the output streams into the log on the right. The panel lists the discs found
-next to the kit and in the usual folders, and which optional tools are
-present. (The discs in this screenshot are empty stand-ins with the usual file names.)
+The app is a page in your browser that only your own computer can see. It
+has one card per job, grouped by goal: **Start here** (unpack the discs,
+check them, turn them into files), then looking at one thing, changing
+pictures, changing text and fonts, translating into a new alphabet, and
+tools for developers. Each card says in plain words what it needs and what
+it makes, and afterwards shows where the result went, with a button that
+opens the folder. Cards that change the game are marked "new disc copy".
+The panel on the right lists the discs it found. *Show command* prints the
+command line a card will run, for anyone who wants to learn the terminal
+way. (The discs in this picture are empty stand-ins.)
 
 ## Regions and the demo disc
 
-The kit reads the build from the disc's boot executable (`region.py`):
+The kit tells by itself which version a disc is
+(`python cli.py region --iso DISC.iso` says so out loud). Give it Disc 1 and
+Disc 2 of the same version; mixing versions gets a warning.
 
-| | USA (SLUS_208.92 Disc 1, SLUS_211.33 Disc 2) | Japan (SLPS_253.68 / .69) and the demo |
-|---|---|---|
-| Dialogue | `.sbl` banks under `en\`; `text-import` rebuilds a bank | inside the `.sb`; `text-import` edits in place, same length or shorter |
-| Movie subtitles | `movie\en\*.txt` | `movie\*.txt` |
-| Fonts | `font0.us`, `font1.us` | `font0.tex`, `font1.tex` |
-| Battle database | `yamamoto\batdat.us` | `yamamoto\batdat.bin` |
+* **USA discs:** everything on this page.
+* **Japanese discs** (SLPS_253.68 / .69): read like the USA discs, and their
+  text can be edited in place. New alphabets do not work there yet.
+* ***Xenosaga Freaks*** (SLPS_253.53) carries a 2004 demo of Episode II. The
+  kit finds it, unpacks it and shows its scripts, which still hold their
+  Japanese text ([docs/SCRIPTS.md](docs/SCRIPTS.md)).
 
-Give Disc 1 and Disc 2 of the same region; a mixed pair gets a warning. The
-Episode II demo on *Xenosaga Freaks* (SLPS_253.53) works too: its chain sits in
-`EXP\` and the kit finds it there. `list`, `dump`, `sb` and `natives` read it;
-its scripts are the older form with their Japanese (EUC-JP) text inside the
-`.sb`, which `sb` shows inline and `natives --out` writes to `strings.tsv`
-([docs/SCRIPTS.md](docs/SCRIPTS.md)). New alphabets and the executable-string
-grammar are USA only.
+The differences file by file are in [docs/FORMATS.md](docs/FORMATS.md).
 
-## How it is built
+## Good to know
 
-The same reading stack as the Episode I kit: `iso9660.py` (files on the
-disc), `chains.py` (the bigfiles as one byte space), `toc.py` (the table of
-contents, including the name compression Episode II added), `arx.py`
-(Monolith's compression). Decoders: `txy.py`, `xtx.py`, `font.py`, `pxy.py`,
-`xhr.py`, `xap.py`, `sbl.py`, `sb.py`, `vsf.py`, `prj.py`, `songfx.py`,
-`spu2synth.py`, `midi.py`, `smallfiles.py`; `browse.py` maps them over a dump.
-`repack.py`, `textpack.py`, `exetext.py`, `teximport.py`, `glyphs.py`,
-`langpack.py` and `recolor.py` write back, `coverage.py` counts the text, and
-`gui.py`, `build.py` and `toolfind.py` are the window, the app build and the
-ffmpeg finder. `tools/` holds the scripts that build the LANGTEST disc and run
-the motion and texture demos. The code tour is
-[docs/CODEBASE.md](docs/CODEBASE.md).
+**Safe by design.** Every change goes into a new copy of the disc, never the
+original. A copy is either complete and checked, or not written at all.
 
-Every write goes to a copy of the disc, never the original, and produces a
-complete image or none: changed objects are written in place, or relocated
-past the end of the image with `--grow`, and read back before the copy takes
-its name. Relocating a file past the end of Disc 1 is proven in the game.
+**What has been played in the emulator:** subtitles and lines in new
+scripts, the translation editor's builds (Hindi, Chinese, Cherokee, Arabic,
+Korean), the gold title menu, and a file moved to the end of Disc 1.
 
-## Still open
+**Not yet played in the emulator:** the KOS-MOS texture demo, the
+animations, most text edits besides subtitles, a dialogue file that grows,
+and the large-alphabet mode beyond the first field window (no battles,
+shops or Disc 2 yet).
 
-* **Not yet seen in the running game:** the `texture-import` demo (the PCSX2
-  boot check is pending), the motion (playback rate, mirroring), text edits
-  other than subtitles and the LANGTEST lines, `text-import --grow` for a
-  dialogue bank, and the USA quest characters.
-* **Translation:** the field menu's party names draw blank in a new script,
-  and why the name boxes draw nothing has not been read. The battle screen was
-  not reached, so the battle names are untested. `--tight` spacing has not been
-  seen in the game. The Japanese build's glyph space is not worked out.
-* **Motion:** the simulated hair and cloth stay stiff, the visibility lists are
-  not applied, the game's real-time playback rate is unverified, 331 motion
-  files whose name differs from any model's are not paired automatically, and
-  189 same-named clips whose block counts differ from the skeleton's (some
-  plainly another model's) are written flagged, since which clip the game plays
-  on which skeleton is not traced ([MOTION](docs/MOTION.md)).
-* **Models:** faces are oriented by their normals and materials are
-  double-sided, because about one triangle in thirty is stored facing the other
-  way; `mobj241` fails that facing check and is written anyway. Fifteen
-  skeletons differ from their mesh's bind pose on some joints. Whether models
-  come out mirrored, the colour scale and the alpha modes have not been checked
-  against the game ([BLENDER](docs/BLENDER.md)).
-* **Textures:** the 11 multi-palette menu sheets (`yosikawa\obj01.xtx`,
-  `ctrl01.xtx`, `yamamoto\stat\stat.xtx` and others) still come out grey or
-  garbled, because which palette each sprite uses must be read from the menu
-  code ([FORMATS](docs/FORMATS.md)), and the twelve UI sheets drawn with a
-  guessed palette cannot be written. When the other textures of a shared palette use every slot (45.6%
-  of the cases for 256-colour palettes), an edit can only use the existing
-  colours unless `--palette joint` is given. The title sheet grown past its
-  slot (`--grow`) has not been checked in the game.
-* **Text:** subtitle text can only grow by a few bytes per movie, and the true
-  limit is not settled ([MODDING](docs/MODDING.md#checked-in-the-running-game-pcsx2-29-2026-11-05)).
-  Words drawn into the JPEG pages and the movies have no writer. A second
-  language would need a code change: the USA build reads only its `en` folders.
-* **Music:** the renders sit close to a game rip on the five songs compared,
-  but portamento, the pitch envelope, the driver's volume sweeps and the
-  songs' loop points are not modelled, and the low drums decay a few dB
-  differently. A PSF2 rip would allow sample-exact checks ([MUSIC](docs/MUSIC.md)).
+**Known gaps:**
+
+* **Translation:** the name card on the main menu, the window titles and the
+  NO DATA tile use a small second font with Latin letters only, so new
+  scripts show blank there (the editor warns you). The battle screen is
+  untested. Right-to-left menu lines stay on the left unless the game
+  centres them.
+* **Animation:** hair and cloth stay stiff, and some animation files are not
+  paired with a model automatically ([MOTION](docs/MOTION.md)).
+* **Models:** whether they come out mirrored, and the exact colours, have
+  not been compared with the game ([BLENDER](docs/BLENDER.md)).
+* **Textures:** ten menu sheets that use several colour lists still come
+  out grey or garbled ([FORMATS](docs/FORMATS.md)).
+* **Text:** movie subtitles can only grow by a few letters each. Words drawn
+  into pictures and movies (like the staff roll) cannot be changed with text
+  tools.
+* **Music:** a few effects of the sound driver (slides between notes, some
+  volume sweeps, loop points) are not recreated yet ([MUSIC](docs/MUSIC.md)).
+
+The full list, with the details: [docs/UPDATES.md](docs/UPDATES.md) and each
+guide's own "limits" section.
 
 ## Docs
 
 | Read this | When you want to |
 |---|---|
 | [TOUR.md](docs/TOUR.md) | see everything the kit does, with real output |
-| [BROWSING.md](docs/BROWSING.md) | know what `browse` writes and where to look first |
+| [BROWSING.md](docs/BROWSING.md) | know what the kit writes and where to look first |
 | [BLENDER.md](docs/BLENDER.md) | bring the models into Blender |
-| [MODELS.md](docs/MODELS.md), [MOTION.md](docs/MOTION.md) | understand the mesh, skeleton and motion formats and how each part was proven |
-| [MODDING.md](docs/MODDING.md) | change the game: textures, text, executable strings, coverage, any file |
+| [MODELS.md](docs/MODELS.md), [MOTION.md](docs/MOTION.md) | learn how the models, skeletons and animations work, and how each part was checked |
+| [MODDING.md](docs/MODDING.md) | change the game: textures, text, the game's own messages, any file |
+| [TRANSLATING.md](docs/TRANSLATING.md) | **translate the game into your language, step by step, no programming** |
+| [TRANSLATION-EDITOR.md](docs/TRANSLATION-EDITOR.md) | look up every detail of the translation editor |
 | [ALPHABETS.md](docs/ALPHABETS.md) | translate into a script the game never had |
 | [DIALOGUE.md](docs/DIALOGUE.md) | get every line in play order, with subtitles and voice clips |
-| [SCRIPTS.md](docs/SCRIPTS.md) | read the scene scripts and the script machine |
-| [MUSIC.md](docs/MUSIC.md) | render the music and see how the renderer was checked |
-| [FORMATS.md](docs/FORMATS.md) | see the byte layout of every format and how it was proven |
-| [CODEBASE.md](docs/CODEBASE.md) | find your way around the code and `tools/` |
-| [FUN-FACTS.md](docs/FUN-FACTS.md) | read sixty-odd things the disc gives away: staff folders, a quest you cannot fail, the KORG driver, an unused hard-disk installer |
-| [FINDS.md](docs/FINDS.md), [HISTORY.md](docs/HISTORY.md) | read about curiosities left on the disc and the background |
+| [SCRIPTS.md](docs/SCRIPTS.md) | read the scene scripts |
+| [MUSIC.md](docs/MUSIC.md) | play the music and see how close it comes to the console |
+| [FUN-FACTS.md](docs/FUN-FACTS.md) | read sixty-odd things the disc gives away: staff folders, a quest you cannot fail, an unused hard-disk installer |
+| [FINDS.md](docs/FINDS.md), [HISTORY.md](docs/HISTORY.md) | read about curiosities left on the disc, and the background |
+| [FORMATS.md](docs/FORMATS.md) | see how every file is laid out, byte by byte (for tool writers) |
+| [CODEBASE.md](docs/CODEBASE.md) | find your way around the code (for programmers) |
 | [UPDATES.md](docs/UPDATES.md) | see what changed, release by release |
 
 ## Credits and licence
 
-MIT licence ([LICENSE](LICENSE)). Built on the Episode I and Episode III
-kits, and each borrowed module names its source at the top. From the
-Episode I kit: the disc reader, the ARX compression (first learned from
-[Lakuwu's xenotool](https://github.com/Lakuwu/xenotool) there), the glyph and
-shaping modules (`glyphs.py`, `langpack.py`) and the overlay-string reader
-behind `exetext.py`. From the Episode III kit: the texture decoder `txy.py`
-started from its `chrtex.py`, and `recolor` uses its colour maths. Text
-shaping uses HarfBuzz through uharfbuzz, fonts are read with fontTools, and
-the models were checked with the Khronos glTF validator and Blender.
+MIT licence ([LICENSE](LICENSE)). This kit borrows from its two siblings,
+and each borrowed file names its source at the top. From the Episode I kit:
+the disc reader, the decompression (first learned from
+[Lakuwu's xenotool](https://github.com/Lakuwu/xenotool)), the letter-drawing
+and text-shaping code (`glyphs.py`, `langpack.py`) and the reader behind
+`exetext.py`. From the Episode III kit: the texture decoder `txy.py` (from
+its `chrtex.py`), the colour maths of `recolor`, and `udf.py`, which keeps a
+grown disc readable by every tool; its disc-descriptor handling is ported
+from **Anzinono**'s
+[xenosaga3-translation-kit](https://github.com/Anzinono/xenosaga3-translation-kit)
+(MIT). Text shaping uses HarfBuzz through uharfbuzz, fonts are read with
+fontTools, and the models were checked with the Khronos glTF validator and
+Blender.
 
 Xenosaga Episode II was made by Monolith Soft and published by Namco. This
 project is not affiliated with either and contains no game data.

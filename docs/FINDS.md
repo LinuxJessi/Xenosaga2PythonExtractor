@@ -2,7 +2,8 @@
 
 Everything below is on the retail USA discs (SLUS-20892 / SLUS-21133) and
 reproducible from a clean `dump` with this kit. Paths are in-game paths
-(`dump/chain0/…`); executable strings are in `SLUS_208.92` unless noted.
+(`dump/chain0/…`); executable strings (text inside the game's main program
+file) are in `SLUS_208.92` unless noted.
 
 ## The disc is still organized partly by person
 

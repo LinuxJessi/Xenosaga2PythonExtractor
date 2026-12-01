@@ -1,5 +1,16 @@
 # How the code is organized
 
+This page is for people who want to read or change the kit's own Python
+code, or write tools on top of it. If you only want to use the kit, you do
+not need it: start with [TOUR.md](TOUR.md).
+
+**What's here:** the [design rules](#the-design-rules) every module follows,
+[how the modules stack](#the-stack), [a list of the modules](#the-modules),
+the [build and demo scripts](#build-and-demo-scripts-tools), how
+[the window is built from the command line](#the-gui-reads-the-cli),
+[how to add a browse kind](#adding-a-browse-kind), and
+[packaging](#packaging) the apps.
+
 A tour for someone who has never seen the kit: what each module does, how
 they stack, and where to start when you want to change something. Byte
 layouts live in [FORMATS.md](FORMATS.md) (and [research/small-files.md](research/small-files.md));
@@ -46,6 +57,9 @@ The Episode I kit's rules, kept (the first one with three packages added):
                             ├─ lang-scan / lang-encode / lang-preview ─► langpack.py ─► glyphs.py, font.py, exetext.py
                             ├─ exe-export / exe-import ─► exetext.py ─► repack.py (plain ISO files)
                             ├─ text-coverage ─► coverage.py ─► textpack.py, exetext.py
+                            ├─ tx-build / tx-catalog ─► txbuild.py, txcatalog.py ─► txfam_txt.py ─► textpack.py, repack.py
+                            │   (the translation editor)                         txfam_exe.py ─► exetext.py
+                            │                                                    txtarget.py  ─► langpack.py, glyphs.py
                             ├─ patch / recolor ─► repack.py, recolor.py
                             └─ texture-import ─► teximport.py ─► texenc.py, pngread.py, txy.py, xtx.py, repack.py
 ```
@@ -70,9 +84,19 @@ The Episode I kit's rules, kept (the first one with three packages added):
 | `textpack.py` | dialogue as an editable UTF-8 tree, and back onto a disc copy |
 | `textcodec.py` | text bytes <-> editable text per build, and the check on typed characters |
 | `glyphs.py` | new glyphs into the USA fonts: the code tiers, allocation, rasterising with fontTools/uharfbuzz (from the Episode I kit, addressing rewritten; [ALPHABETS.md](ALPHABETS.md)) |
-| `langpack.py` | shaping, bidi order, wrapping and encoding of a translated tree in a new alphabet (from the Episode I kit) |
+| `langpack.py` | shaping, bidi order (UAX #9: `bidi_levels`, `reorder`, from the Episode III kit), wrapping and encoding of a translated tree in a new alphabet (from the Episode I kit) |
+| `statsheet.py` | the battle HUD sheet `stat.xtx`: every sprite through the palette its draw call names (table read from OV01), as a PNG, and an edited PNG written back ([FORMATS.md](FORMATS.md)) |
 | `exetext.py` | the strings the code points at in the boot ELF, OV01 and OV02, as a tree, read with the print function's control-code grammar; written back in place (from the Episode I kit's `ovltext.py`) |
 | `coverage.py` | every place the game shows text, counted from the disc, with what the kit does with it; `--verify` round-trips the unedited trees |
+| `txeditor_page.py`, `txserver.py` | the translation editor: its page (`/editor`) and its routes (`/tx/*`), which `gui.py` hands over to ([TRANSLATION-EDITOR.md](TRANSLATION-EDITOR.md); from the Episode I kit) |
+| `txcatalog.py` | the editor's table: every family's rows, cached per disc and kit version |
+| `txfam_txt.py` | the editor's rows for everything `text-export` handles; an edit goes back through the object's own `textpack` kind, so it is refused as `text-import` refuses |
+| `txfam_exe.py` | the same for the executables' strings, through `exetext._plan` |
+| `txcodec.py` | the editor's display text (real line breaks, `⟦XX⟧`) to bytes and back with `textcodec`; the per-row check; a disc's two faces with its width function |
+| `txtarget.py`, `txlangs.py` | 382 languages and what each needs from the USA font; a project's new letters through `lang-scan` / `lang-encode`; previews |
+| `txsource.py` | the Japanese original for each USA row, paired with a Japanese disc by code position |
+| `txproject.py`, `txbackup.py` | the project file (only what the translator typed), TSV and paste formats, backups |
+| `txbuild.py` | a project into a patched disc: validate everything, clone, fonts, text, program strings, read back; its `self_test` runs the whole chain on a `minidisc` |
 | `vsf.py` | KORG sample banks to WAV |
 | `prj.py` | KORG projects: keys, programs, SoundFont 2 ([MUSIC.md](MUSIC.md)) |
 | `midi.py` | Standard MIDI helpers (channel 10 for General-MIDI players) |

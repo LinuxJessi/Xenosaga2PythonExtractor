@@ -288,6 +288,45 @@ COMMAND_CARDS = {
         "next": "Test the new disc image in an emulator such as PCSX2.",
         "output": ("out", ""),
     },
+    "tx-build": {
+        "group": "text", "title": "Build a disc from a Translation editor project",
+        "summary": "What the Translation editor's Build button runs: every translation of the project "
+                   "is checked, then written into a new copy of the disc and read back. New letters are drawn "
+                   "into the fonts when the project's language needs them.",
+        "needs": "A project file saved by the Translation editor (the button at the top right) and the original disc "
+                 "image it was started from.",
+        "makes": "A new disc image (.iso). The original is not changed.",
+        "next": "Test the new disc image in an emulator such as PCSX2.",
+        "output": ("out", ""),
+    },
+    "tx-catalog": {
+        "group": "dev", "title": "List every translatable line as one table",
+        "summary": "Saves the Translation editor's table of a disc as a JSON file: every line with where it is "
+                   "shown, its limit and why it is hidden or locked.",
+        "needs": "A disc image.",
+        "makes": "One JSON file.",
+        "next": "",
+        "output": ("out", ""),
+    },
+    "tx-selftest": {
+        "group": "dev", "title": "Check the Translation editor against your own disc",
+        "summary": "Runs every check of the Translation editor on a USA disc image of yours: it reads all the "
+                   "text, then makes test builds in the scratch folder, reads them back and deletes them. "
+                   "It takes a few minutes.",
+        "needs": "An original USA disc image (Disc 1 or Disc 2).",
+        "makes": "Nothing that stays: a pass or fail report, one line per step, in the Output panel.",
+        "next": "",
+        "output": None,
+    },
+    "tx-cache": {
+        "group": "dev", "title": "The Translation editor's cache",
+        "summary": "Says where the Translation editor keeps what it read from your discs (so the next start is "
+                   "quick) and how big that is. Tick the box to delete it. Your projects are never in it.",
+        "needs": "Nothing.",
+        "makes": "Nothing on disk: a short report in the Output panel.",
+        "next": "",
+        "output": None,
+    },
     "font-extract": {
         "group": "fonts", "title": "Export the fonts as pictures",
         "summary": "Saves the game's two fonts (font0 for movies and cutscenes, font1 for dialogue and "
@@ -306,6 +345,28 @@ COMMAND_CARDS = {
         "makes": "One font file (e.g. <code>new_font0.us</code>).",
         "next": "Put it on a disc copy with <b>Replace a file on the disc</b>: "
                 "<code>chain0:font0.us=</code> then this file.",
+        "output": ("out", ""),
+    },
+    "statsheet-export": {
+        "group": "fonts", "title": "Export the battle screen pictures",
+        "summary": "Saves the battle screen's sheet (the digits, words like BOOST, STOCK and Break Block, "
+                   "portraits and icons) as one PNG in its real colours. This sheet has no alphabet: "
+                   "these words are pictures.",
+        "needs": "A disc image (USA or Japan).",
+        "makes": "A folder with <code>stat.png</code> to draw on, <code>stat-unassigned.png</code> (the parts "
+                 "that cannot be changed) and a list of every picture on the sheet.",
+        "next": "Draw on <code>stat.png</code> without moving anything, then <b>Put the battle screen "
+                "pictures back</b>.",
+        "output": ("out", ""),
+    },
+    "statsheet-import": {
+        "group": "fonts", "title": "Put the battle screen pictures back",
+        "summary": "Turns your edited <code>stat.png</code> back into the game's sheet file. Each changed "
+                   "pixel takes the nearest colour its picture already uses.",
+        "needs": "The same disc image and your edited <code>stat.png</code>.",
+        "makes": "A folder with <code>stat.xtx</code> and a report of what changed.",
+        "next": "Put it on a disc copy with <b>Replace a file on the disc</b>: "
+                "<code>chain0:yamamoto\\stat\\stat.xtx=</code> then this file. Do it for each disc.",
         "output": ("out", ""),
     },
     "patch": {
@@ -349,6 +410,14 @@ COMMAND_CARDS = {
         "needs": "The <code>glyphset.json</code> from <b>Draw the new letters</b> and a line of text.",
         "makes": "A PNG picture of the line.",
         "output": ("out", ""),
+    },
+    "region": {
+        "group": "look", "title": "Which disc is this?",
+        "summary": "Tells you which release each image is (USA, Japan, or the demo on Xenosaga Freaks), "
+                   "whether its program is the one the kit knows, and where that release keeps its text.",
+        "needs": "Your disc image(s).",
+        "makes": "Nothing on disk: the answer appears in the Output panel.",
+        "output": None,
     },
     "list": {
         "group": "dev", "title": "List every file on the disc",
@@ -395,6 +464,34 @@ COMMAND_CARDS = {
 # The longer explanation behind each card's "More detail". A command without
 # an entry simply has no "More detail".
 COMMAND_HELP = {
+    "tx-build": "Builds a translated disc from a project of the Translation editor (the button at the top "
+                "right of this window; its own Build button runs this command). Every translation is checked "
+                "against the original disc first, and nothing is written if one is refused: the report names "
+                "each line. Then the original is copied (on a Mac's APFS volume the copy costs almost no "
+                "space), the text files are written, then the program text, then every edited line is read "
+                "back from the new image. A language whose letters the game's font lacks gets them drawn "
+                "from the font file the project names. A project belongs to one disc: Disc 1 and Disc 2 are "
+                "built from two projects.",
+    "tx-catalog": "Writes the Translation editor's table of one disc as JSON: every string of the text files "
+                  "and of the program, with the category it is shown under, its byte limit, and the reason "
+                  "when it is hidden (a script resource name, a debug print) or locked.",
+    "tx-selftest": "Checks the Translation editor against a USA disc image of your own. Every reader is run on the "
+                   "whole disc (the text files, the program strings, the catalog, the languages, the page's "
+                   "server), then test builds are made in the scratch folder: a Spanish one that is read back "
+                   "row by row and compared with the original, one of unchanged rows that must equal the "
+                   "original byte for byte, a French one whose missing letters come from the kit's own font, "
+                   "and a Korean one that needs the large alphabet. Each is deleted afterwards. On a Mac, with "
+                   "the scratch folder on the same APFS volume as the disc image, a test build costs almost no "
+                   "space; elsewhere each is a full copy for as long as it is tested.",
+    "tx-cache": "Reading every string of a disc takes a while, so the Translation editor keeps the result, the "
+                "pairing with a Japanese disc, the list of installed fonts and which images it found untouched. "
+                "This card says where (the system's cache folder for your user; set XS2_TX_CACHE to keep it "
+                "elsewhere) and how big it is. It is trimmed by itself: at most 8 discs, 6 pairings and 300 MB, "
+                "and nothing unused for 60 days. Deleting it is always safe: the next start reads the discs again.",
+    "region": "Reads the boot executable's serial from each image and compares the game executable's "
+              "sha256 with the one the kit's rules were read from. USA and Japan lay text out differently "
+              "(string banks beside the scripts, or inline in them), and the cards that write a disc refuse "
+              "a build the kit does not know or a Disc 1 and Disc 2 of different releases.",
     "list": "Print every entry of the game's own index of files (its table of contents): data area, sector, "
             "size and in-game path. The game keeps its files in three data areas, called chains: chain 0 is "
             "the shared data (on both discs), chain 1 is Disc 1's movies and voices, chain 2 is Disc 2's.",
@@ -442,6 +539,17 @@ COMMAND_HELP = {
                     "dialogue and menus) as PNG sheets of 20x24-pixel cells, a CSV of each cell's left and "
                     "right spacing, and the table of which byte draws which cell. Draw new letters on the "
                     "sheets, then use <em>font-rebuild</em>.",
+    "statsheet-export": "The battle HUD sheet <code>yamamoto\\stat\\stat.xtx</code> as a 1024x256 PNG, every "
+                        "sprite drawn through the palette the battle code names for it (166 rectangles, 25 "
+                        "palettes, read from <code>OV01.OVL</code>; the disc's overlay is checked against "
+                        "that table first). Names and descriptions in battle are strings "
+                        "(<em>text-export</em>, <code>batdat.us</code>); the words on this sheet are pictures. "
+                        "The demo disc is "
+                        "refused. No edited sheet has been tried in the game yet.",
+    "statsheet-import": "Write an edited <code>stat.png</code> back: only pixels that differ from the export "
+                        "are changed, each to the nearest colour of its sprite's palette (palettes are shared "
+                        "and are not changed). An unedited PNG gives the disc's own file. A change outside "
+                        "every sprite is refused. Then use <em>patch</em> on each disc.",
     "font-rebuild": "Build a font file from edited sheets and spacing, starting from the original font file. "
                     "A folder without any edited sheet or spacing is refused unless <em>Allow no changes</em> "
                     "is ticked. Put the new font on a copy of the disc with <em>patch</em> "
@@ -690,6 +798,21 @@ FIELD_HINTS = {
                                    "skipped."},
     "exe-export.out": {"label": "Text folder to create", "prefill": "{out}/exe",
                        "help": "An empty folder of its own; the editable messages are written here."},
+    "tx-build.project": {"label": "Project file", "pick": "file", "filter": "json",
+                         "help": "The .json the Translation editor saved."},
+    "tx-build.retail": {"label": "Original disc", "pick": "file", "filter": "iso",
+                        "help": "The original disc image the project was started from. It is only read."},
+    "tx-build.out": {"label": "Save the new disc as", "pick": "save", "filter": "iso",
+                     "suggest": "translated.iso", "prefill": "{out}/translated.iso"},
+    "tx-build.overwrite": {"label": "Replace the file if it exists"},
+    "tx-catalog.out": {"label": "Save as (JSON)", "pick": "save", "filter": "json", "suggest": "catalog.json",
+                       "prefill": "{out}/catalog.json"},
+    "tx-selftest.iso": {"label": "Original USA disc", "pick": "file", "filter": "iso",
+                        "help": "An untouched USA disc image. It is only read."},
+    "tx-selftest.scratch": {"label": "Scratch folder", "pick": "dir", "prefill": "",
+                            "help": "Where the test builds are written and deleted again. Leave empty for the "
+                                    "system's temporary place."},
+    "tx-cache.clear": {"label": "Delete the cache"},
     "exe-import.iso": {"prefill": "", "placeholder": "your latest modified disc image, or the original",
                        "help": "Start from your latest modified disc image, so your earlier edits are kept."},
     "exe-import.text": {"label": "Edited program-text folder", "prefill": "{out}/exe",
@@ -705,6 +828,14 @@ FIELD_HINTS = {
                                 "help": "Also list textures with words a player reads (they need picture editing)."},
     "font-extract.out": {"label": "Folder to create", "prefill": "{out}/fonts",
                          "help": "Where the font files, sheet PNGs and spacing CSVs go."},
+    "statsheet-export.out": {"label": "Folder to create", "prefill": "{out}/statsheet",
+                             "help": "Where stat.png and its notes go."},
+    "statsheet-import.iso": {"help": "The same disc image you exported the pictures from."},
+    "statsheet-import.png": {"label": "Edited picture", "pick": "file", "filter": "png",
+                             "prefill": "{out}/statsheet/stat.png",
+                             "help": "Your edited stat.png (still 1024x256)."},
+    "statsheet-import.out": {"label": "Folder to create", "prefill": "{out}/statsheet-out",
+                             "help": "Where the new stat.xtx and the report go."},
     "font-rebuild.ref": {"label": "Original font file", "pick": "file", "prefill": "{out}/fonts/font0.us",
                          "help": "The font file <b>Export the fonts as pictures</b> saved (font0.us or font1.us); "
                                  "the new font starts from it."},
@@ -760,8 +891,9 @@ FIELD_HINTS = {
     "lang-scan.prop_only": {"advanced": True, "label": "Narrow cells only",
                             "help": "Refuse letters too wide for the narrow (proportional) cells."},
     "lang-scan.tight": {"advanced": True, "label": "Touching letters",
-                        "help": "Draw ink to the cell edge so joining letters touch (worked out from the code, not "
-                                "yet seen in the game)."},
+                        "help": "Joining letters touch: where the font joins two letters (Arabic, N'Ko, Syriac "
+                                "strokes, the Devanagari headline), their ink runs to the cell edge on that side; "
+                                "other sides keep the game's 1 px gap. Seen joined in PCSX2 (2026-11-27)."},
     "lang-scan.space_px": {"advanced": True, "help": "Width of a space, for the line-width report."},
     "lang-scan.font0": {"advanced": True, "label": "Earlier font0.us", "pick": "file",
                         "help": "For a second alphabet: the font0.us an earlier scan wrote (give font1.us too)."},
@@ -1529,6 +1661,7 @@ INDEX_HTML = r"""<!doctype html>
     <div class="tagline">Jenseits von Gut und Böse · unpack, view and mod the game's files</div>
   </div>
   <div class="actions">
+    <button id="btn-editor" title="Every line of the game in one table: translate, check as you type, build a patched disc">Translation editor</button>
     <button class="ghost" id="btn-refresh">Refresh status</button>
   </div>
 </header>
@@ -1955,6 +2088,7 @@ async function loadStatus() {
   else if (!new URLSearchParams(location.search).has('collapsed')) openCard('dump', false);
 })();
 document.getElementById('btn-refresh').addEventListener('click', loadStatus);
+document.getElementById('btn-editor').addEventListener('click', () => window.open('/editor', '_blank'));
 </script>
 </body>
 </html>
@@ -2007,7 +2141,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         url = urlparse(self.path)
         path = url.path
+        if path == "/editor" or path.startswith("/tx/"):
+            import txserver                  # the translation editor: its page and its read routes
+            if txserver.handle_get(self, path, url.query):
+                return
         if path in ("/", "/index.html"):
+            if os.environ.get("XS2_EDITOR_ONLY") == "1":     # the stand-alone editor has no extractor cards
+                self.send_response(302)
+                self.send_header("Location", "/editor")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             return self._send(200, page(), "text/html; charset=utf-8")
         if path == "/detect":
             isos = detect_isos()
@@ -2041,6 +2185,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         url = urlparse(self.path)
         length = int(self.headers.get("Content-Length", "0") or 0)
+        if url.path == "/editor" or url.path.startswith("/tx/"):
+            import txserver                  # JSON bodies; the per-launch token is checked there
+            if length < 0 or length > txserver.MAX_BODY:
+                return self._send(413, "request too large")
+            raw = self.rfile.read(length) if length else b""
+            if txserver.handle_post(self, url.path, raw, self.headers.get("Content-Type", "")):
+                return
+            return self._send(404, "not found")
         body = self.rfile.read(length).decode("utf-8", errors="replace") if length else ""
         form = parse_qs(body, keep_blank_values=True)
         for prefix, handler in (("/preview/", self._preview), ("/run/", self._run), ("/reveal/", self._reveal)):
@@ -2391,6 +2543,62 @@ def self_test() -> int:
     check("__XS1_CSS__" not in html and ".card-head" in html and "/schema" in html
           and "How to use this window" in html and "never changed" in html and "More settings" in html
           and "Loading the cards" in html and "textarea.one" in html, "page assembled")
+    # The home port survives a quick relaunch: the last run's sockets sit in
+    # TIME_WAIT, which the server's own bind (allow_reuse_address) ignores, so
+    # the probe must ignore it too. A port still listening is passed over.
+    try:
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        home = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        with socket.create_connection(("127.0.0.1", home), timeout=5) as c:
+            c.sendall(b"GET /nope HTTP/1.0\r\n\r\n")
+            while c.recv(4096):
+                pass
+        check(_free_port(home) != home, "a port another server still listens on is passed over")
+        srv.shutdown()
+        srv.server_close()
+        if os.name != "nt":
+            check(_free_port(home) == home, "the home port is reused right after a quit (TIME_WAIT)")
+    except OSError as exc:
+        check(False, f"home-port probe ({exc})")
+    # the translation editor: served by this same server (txserver)
+    import txserver
+    ed = txserver.page_html()
+    check("btn-editor" in INDEX_HTML and {"tx-build", "tx-catalog"} <= names,
+          "translation editor: header button, tx-build / tx-catalog cards")
+    check(txserver.TOKEN in ed and "__TX_" not in ed and "/tx/catalog" in ed and "guide-link" in ed,
+          "editor page assembled, token injected")
+    # the stand-alone Translation Editor (packaging/translation-editor.spec): "/" goes to the
+    # editor and its page has no link back to extractor cards
+    was = os.environ.get("XS2_EDITOR_ONLY")
+    solo_before = editor_only()
+    os.environ["XS2_EDITOR_ONLY"] = "1"
+    try:
+        solo = txserver.page_html()
+        import http.client
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+        conn.request("GET", "/")
+        resp = conn.getresponse()
+        resp.read()
+        conn.close()
+        srv.shutdown()
+        srv.server_close()
+        check(editor_only() and "Extractor cards" not in solo and "Extractor cards" in ed
+              and resp.status == 302 and resp.getheader("Location") == "/editor",
+              "the stand-alone Translation Editor: / goes to /editor, and the page has no way back to extractor cards")
+    except OSError as exc:
+        check(False, f"stand-alone editor probe ({exc})")
+    finally:
+        if was is None:
+            os.environ.pop("XS2_EDITOR_ONLY", None)
+        else:
+            os.environ["XS2_EDITOR_ONLY"] = was
+    check(solo_before == (FROZEN and _editor_name() and not _extractor_beside()),
+          "a program is the stand-alone editor only when it runs under the editor's name with no extractor beside it")
+    if FROZEN:
+        print(f"  (bundle: {'stand-alone Translation Editor' if editor_only() else 'Extractor'})")
     print("self-test", "passed" if ok else "FAILED")
     return 0 if ok else 1
 
@@ -2399,10 +2607,44 @@ def self_test() -> int:
 # Entry point
 # ---------------------------------------------------------------------------
 
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+HOME_PORT = 20892       # after SLUS-20892 (Disc 1)
+
+
+def _free_port(home: Optional[int] = None) -> int:
+    """The kit's usual port when it is free, else any free one. The same port
+    on every launch matters: the browser keeps what the pages remember (the
+    translation editor's discs, project and switches) per address, port
+    included, so a new port each time would look like a first start."""
+    for want in (HOME_PORT if home is None else home, 0):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                if os.name != "nt":      # as the server binds (allow_reuse_address): a relaunch within the
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # old socket's TIME_WAIT keeps its port
+                s.bind(("127.0.0.1", want))   # (not on Windows, where SO_REUSEADDR would share a port in use)
+                return s.getsockname()[1]
+        except OSError:
+            continue
+    raise OSError("no free port on 127.0.0.1")
+
+
+def _editor_name() -> bool:
+    """Was this program started under its translation-editor name (the second
+    executable of the Extractor bundle, or the stand-alone Translation Editor)?"""
+    return "translation" in Path(sys.executable if FROZEN else sys.argv[0]).stem.lower()
+
+
+def _extractor_beside() -> bool:
+    return (Path(sys.executable).resolve().parent / ("Xenosaga-II-Extractor" + (".exe" if os.name == "nt" else ""))).exists()
+
+
+def editor_only() -> bool:
+    """True for the stand-alone Translation Editor (packaging/translation-editor.spec):
+    started under the editor's name with no extractor executable beside it. Then
+    ``/`` is the editor too and the page has no way back to extractor cards.
+    ``XS2_EDITOR_ONLY=1`` forces it (tests, a source checkout used as the editor only)."""
+    if os.environ.get("XS2_EDITOR_ONLY") == "1":
+        return True
+    return FROZEN and _editor_name() and not _extractor_beside()
 
 
 def main() -> int:
@@ -2418,17 +2660,30 @@ def main() -> int:
         schema()
     except Exception as exc:
         _fatal("Could not read the CLI's commands", f"{type(exc).__name__}: {exc}")
-    port = int(os.environ.get("PORT") or _free_port())
+    try:
+        port = int(os.environ.get("PORT") or _free_port())
+    except OSError as exc:
+        _fatal("Could not start local server", f"No free port on 127.0.0.1 — {exc}.")
     url = f"http://localhost:{port}/"
     try:
         server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     except OSError as exc:
         _fatal("Could not start local server", f"Failed to bind to 127.0.0.1:{port} — {exc}.")
+    # --editor: open straight on the translation editor (translate.command /
+    # translate.bat / translate.sh), without passing through the extractor cards.
+    # The app bundle carries a second launcher, Xenosaga-II-Translation-Editor
+    # (the same program under another name), which does the same.
+    editor_first = "--editor" in sys.argv or (FROZEN and "translation" in Path(sys.executable).stem.lower())
+    if editor_only():
+        os.environ["XS2_EDITOR_ONLY"] = "1"      # txserver reads it: the page hides the extractor link
+        editor_first = True
+    start = url + "editor" if editor_first else url
     print(f"[gui] {TITLE}")
     print(f"[gui] Open: {url}")
+    print(f"[gui] Translation editor: {url}editor")
     print("[gui] Press Ctrl+C to stop.", flush=True)
     if "--no-browser" not in sys.argv:
-        threading.Thread(target=lambda: webbrowser.open(url), daemon=True).start()
+        threading.Thread(target=lambda: webbrowser.open(start), daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

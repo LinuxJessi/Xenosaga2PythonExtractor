@@ -129,6 +129,13 @@ AFTER_TYPE = {0x03, 0x04, 0x06, 0x07, 0x08, 0x09, 0x1A, 0x1B} | set(CONST_OPS)
 # consumers of a pushaddr that address the globals (stg, stg.keep, ldg.ind, incg, decg)
 GLOBAL_ADDR_OPS = {0x0A, 0x0C, 0x1A, 0x21, 0x23}
 TEXT_TAG = 0x20
+# The kit's grow area at the end of a Japan/demo script's globals (``rewrite_inline``): the
+# moved strings (each NUL-terminated after a NUL), then count x {u32 original offset, u32
+# offset now}, then the trailer: u32 area start, u32 count, GROW_MAGIC (16 bytes). It is
+# found from the end of the globals and checked for shape (``grow_start``), so text that
+# happens to contain the magic cannot pass for it. Nothing in the game points at it.
+GROW_MAGIC = b"\x00XS2KIT.GROW2\x00\x00\x00"
+assert len(GROW_MAGIC) == 16
 
 
 class SbError(ValueError):
@@ -148,7 +155,8 @@ class Script:
         """The globals string a demo-style pushtext operand points at (None if it is not
         the start of a NUL-terminated string inside the globals)."""
         g = self.globals_
-        if not (0 <= operand < len(g)) or (operand and g[operand - 1] != 0) or b"\x00" not in g[operand:]:
+        start_ok = operand == 0 or g[operand - 1] == 0 or operand == self.pool_offset   # the pool's first
+        if not (0 <= operand < len(g)) or not start_ok or b"\x00" not in g[operand:]:      # string may follow a slot
             return None
         return g[operand:g.index(b"\x00", operand)]
 
@@ -159,9 +167,69 @@ class Script:
         Equal to ``len(globals_)`` in a retail USA script (no pool)."""
         return max(0, min(len(self.globals_), self.header[7] - self.header[6])) if len(self.header) > 7 else 0
 
+    def _grow(self) -> Optional[Tuple[int, Dict[int, int]]]:
+        """(area start, {offset now: original offset}) when the globals end with a well-formed
+        grow area trailer, else None."""
+        g = self.globals_
+        if len(g) < 24 or len(g) % 4 or g[-16:] != GROW_MAGIC:
+            return None
+        start, n = struct.unpack_from("<II", g, len(g) - 24)
+        table = len(g) - 24 - 8 * n
+        if not (self.pool_offset <= start <= table) or start % 4 or n == 0:
+            return None
+        pairs = struct.unpack_from(f"<{2 * n}I", g, table)
+        out = {}
+        for k in range(n):
+            orig, now = pairs[2 * k], pairs[2 * k + 1]
+            if not (start < now < table and g[now - 1] == 0 and b"\x00" in g[now:table]
+                    and self.pool_offset <= orig < start):
+                return None
+            out[now] = orig
+        return start, out
+
+    def grow_start(self) -> Optional[int]:
+        """Where the kit's grow area starts inside the globals, or None (``_grow``)."""
+        gr = self._grow()
+        return gr[0] if gr else None
+
+    def moved(self) -> Dict[int, int]:
+        """{offset now: original offset} of the strings in the grow area."""
+        gr = self._grow()
+        return gr[1] if gr else {}
+
+    def slot_values(self) -> set:
+        """Every initial value of the variable slots before the pool (raw, whether or not
+        a string starts there now): an offset a table could name."""
+        n = self.pool_offset // 4
+        return set(struct.unpack_from(f"<{n}I", self.globals_, 0)) if n else set()
+
+    def place_room(self, key: int) -> int:
+        """Bytes a string may take in its own place in the pool (without the NUL): up to the
+        next string start a pushtext, a slot or the pool itself knows, or the pool's end. A
+        string shortened by an earlier build keeps its original room."""
+        g = self.globals_
+        end = self.grow_start()
+        end = len(g) if end is None else end
+        known = {o for o in self.pool_strings()} | self.slot_values() | \
+            {i.operand for i in disassemble(self.code) if i.op == 0x06 and (i.operand >> 16) != TEXT_TAG}
+        nxt = min((o for o in known if key < o <= end), default=end)
+        return max(0, nxt - key - 1)
+
+    def text_keys(self) -> List[Tuple[int, int, str]]:
+        """(key, offset now, how) of every inline string, in key order. The key is the
+        string's offset in the retail script: the same as the offset now, except for a
+        string an edit moved to the grow area. Exports and row ids use the key, so a
+        patched script lists its strings under the names the retail one had."""
+        mv = self.moved()
+        return sorted((mv.get(o, o), o, how) for o, how in self.text_offsets())
+
     def pool_strings(self) -> List[int]:
-        """Offsets of every non-empty NUL-terminated string in the text pool."""
+        """Offsets of every non-empty NUL-terminated string in the text pool (the
+        kit's grow area, when there is one, is not part of it)."""
         g, out, q = self.globals_, [], self.pool_offset
+        end = self.grow_start()
+        if end is not None:
+            g = g[:end]
         while q < len(g):
             if g[q] == 0:
                 q += 1
@@ -427,6 +495,94 @@ def build_script(code: bytes, imports: List[Tuple[str, str]], entries: Optional[
     return head.ljust(0x40, b"\x00") + code + glob + ent + imp + source.encode() + b"\x00"
 
 
+def rewrite_inline(data: bytes, new: Dict[int, bytes], may_grow: bool = True) -> bytes:
+    """``data`` (a Japan/demo script) with the inline strings ``new`` replaced:
+    {key (``Script.text_keys``): raw bytes without the NUL}.
+
+    A string that fits its place in the pool (``Script.place_room``: its original room,
+    even after an earlier build shortened it) is written there, NUL-padded. A longer one
+    is appended to the grow area at the end of the globals and every pushtext that named
+    it is pointed at the new copy; its old bytes stay where they were, unreferenced. A
+    string already in the grow area may be replaced by one no longer than it even when
+    ``may_grow`` is off. Only a string that pushtext instructions alone name may move: an
+    offset any variable slot before the pool holds as its initial value (``slot_values``,
+    raw, so a string emptied by an earlier build still counts) keeps its place, since a
+    slot cannot be told from an integer. Not handled, and not seen on the retail discs: a
+    script that reaches one string by arithmetic on another's offset.
+
+    The globals grow, so the entry table, the import table and the source name move by the
+    same amount and their header offsets with them (their contents are relative). The pool
+    start (+0x1C) and everything before the grow area are unchanged.
+    """
+    s = parse(data)
+    if not new:
+        return data
+    keyed = {k: (o, how) for k, o, how in s.text_keys()}
+    slots = s.slot_values()
+    g = bytearray(s.globals_)
+    gstart = s.grow_start()
+    moved_now = s.moved()                                   # offset now -> key
+    carry: Dict[int, bytes] = {k: s.inline_text(o) for o, k in moved_now.items()}
+    for key, raw in new.items():
+        if key not in keyed:
+            raise SbError(f"@{key:#x}: not an inline string of this script")
+        if b"\x00" in raw:
+            raise SbError(f"@{key:#x}: an inline string may not hold a NUL byte")
+        at, how = keyed[key]
+        room = s.place_room(key)
+        if len(raw) <= room:
+            g[key:key + room] = raw + bytes(room - len(raw))
+            carry.pop(key, None)
+            continue
+        if key in carry and len(raw) <= len(carry[key]):    # moved earlier: stays, no bigger
+            carry[key] = raw
+            continue
+        if how != "push" or key in slots:
+            raise SbError(f"@{key:#x}: grows to {len(raw)} bytes, its place holds {room}; a string a table "
+                          f"points at is replaced in place and may not get longer")
+        if not may_grow:
+            raise SbError(f"@{key:#x}: grows to {len(raw)} bytes, its place holds {room}; inline strings are "
+                          f"replaced in place and may not get longer here")
+        carry[key] = raw
+    base = bytes(g[:gstart]) if gstart is not None else bytes(g)
+    base += b"\x00" * (-len(base) % 4)
+    final: Dict[int, int] = {k: k for k in keyed}           # key -> offset it ends at
+    area = b""
+    if carry:
+        keys = sorted(carry)
+        blob, where = b"", {}
+        for k in keys:
+            blob += b"\x00"
+            where[k] = len(base) + len(blob)
+            blob += carry[k] + b"\x00"
+        blob += b"\x00" * (-len(blob) % 4)
+        area = blob + b"".join(struct.pack("<II", k, where[k]) for k in keys) + \
+            struct.pack("<II", len(base), len(keys)) + GROW_MAGIC
+        final.update(where)
+    glob = base + area
+    code = bytearray(s.code)
+    for i in disassemble(s.code):
+        if i.op == 0x06 and (i.operand >> 16) != TEXT_TAG:
+            key = moved_now.get(i.operand, i.operand)
+            to = final.get(key, i.operand)
+            if to != i.operand:
+                struct.pack_into("<I", code, 2 * (i.word + 1), to)
+    h = list(struct.unpack_from("<11I", data, 0))
+    code_off, ent_off = h[5], h[8]
+    delta = len(glob) - len(s.globals_)
+    h[8] += delta
+    h[9] += delta
+    if h[10]:
+        h[10] += delta
+    out = bytearray(data[:code_off])
+    struct.pack_into("<11I", out, 0, *h)
+    out += bytes(code) + glob + data[ent_off:]
+    again = parse(bytes(out))
+    if carry and again.moved() != {where[k]: k for k in carry}:
+        raise SbError("the grow area does not read back as written")
+    return bytes(out)
+
+
 def self_test() -> int:
     ok = True
 
@@ -497,6 +653,53 @@ def self_test() -> int:
     check_(native_calls(s2) == [("runtime.setFlag", ("int", "text", "none"))], "native_calls reads the argument types")
     bad = parse(build(struct.pack("<HHH", 0x07, 1, 0) + struct.pack("<H", 0x1D)))
     check_(any("pushcode" in p for p in check(bad)), "a pushcode into the middle of an instruction is caught")
+    # ---- inline strings that grow (rewrite_inline), Japan layout: slots, then the pool
+    def mk(slots, pool, pushes):
+        g = struct.pack(f"<{len(slots)}I", *slots) + pool
+        g += b"\x00" * (-len(g) % 4)
+        c = b"".join(struct.pack("<HI", 0x06, o) + struct.pack("<H", 0x2A) for o in pushes) + struct.pack("<H", 0x1D)
+        ent = struct.pack("<II", 8, 0) + b"main\x00\x00\x00\x00"
+        imp = struct.pack("<HH", 8, 0) + b"runtime\x00setFlag\x00"
+        go = 0x40 + len(c)
+        eo = go + len(g)
+        io = eo + len(ent)
+        head = MAGIC + struct.pack("<10I", 1, 0, 1, 1, 0x40, go, go + 4 * len(slots), eo, io, io + len(imp))
+        return head.ljust(0x40, b"\x00") + c + g + ent + imp + b"t\\x\x00"
+
+    P0 = 8                                   # two slots, then the pool
+    # "abc" (push only) at 8, "#23 hash" (push and slot 1) at 12, "kana" (slot 0 only) at 21
+    base = mk([21, 12], b"abc\x00#23 hash\x00kana\x00", [8, 12])
+    s0 = parse(base)
+    check_([(k, h) for k, _, h in s0.text_keys()] == [(8, "push"), (12, "push"), (21, "table")],
+           "Japan layout: two pushed strings and a table one")
+    g1 = rewrite_inline(base, {8: b"a much longer line"})
+    s1 = parse(g1)
+    at = next(o for k, o, _ in s1.text_keys() if k == 8)
+    check_(at != 8 and s1.inline_text(at) == b"a much longer line" and s1.inline_text(12) == b"#23 hash"
+           and s1.entries == s0.entries and s1.imports == s0.imports and s1.source == s0.source and check(s1) == [],
+           "a longer push-only string moves; the rest of the script is intact")
+    g2 = rewrite_inline(g1, {8: b"same length here!!"}, may_grow=False)
+    check_(parse(g2).inline_text(next(o for k, o, _ in parse(g2).text_keys() if k == 8)) == b"same length here!!",
+           "a moved string takes an edit no longer than it with growth off")
+    g3 = rewrite_inline(g1, {8: b"ab"})
+    check_(parse(g3).grow_start() is None and parse(g3).inline_text(8) == b"ab" and len(g3) == len(base),
+           "shortened again, it goes back to its place and the grow area is dropped")
+    e1 = rewrite_inline(base, {12: b""})                       # empty the shared push/slot string
+    try:
+        rewrite_inline(e1, {12: b"#23 hash, longer"})
+        refill = "moved"
+    except SbError:
+        refill = "refused"
+    check_(refill == "refused", "a string a slot names stays put after an earlier build emptied it")
+    sh = rewrite_inline(base, {12: b"#2"})
+    check_(parse(rewrite_inline(sh, {12: b"#23 hush"})).inline_text(12) == b"#23 hush",
+           "a string shortened by an earlier build keeps its original room")
+    trap = mk([0, 0], b"abcd" + GROW_MAGIC + b"next\x00", [8])
+    check_(parse(trap).moved() == {} and parse(trap).grow_start() is None,
+           "text that contains the grow magic is not taken for a grow area")
+    first = mk([8, 0xFFFFFFFF], b"cat\x00", [8])
+    check_(parse(first).inline_text(8) == b"cat" and parse(rewrite_inline(first, {8: b"dog"})).inline_text(8) == b"dog",
+           "the pool's first string after a nonzero slot is read and replaced")
     print("self-test", "passed" if ok else "FAILED")
     return 0 if ok else 1
 

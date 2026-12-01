@@ -5,7 +5,11 @@ Borrowed from Xenosaga1PythonExtractor/langpack.py (2026-10-14): the shaping
 (``HBShaper``, and ``SimpleShaper`` with its Arabic presentation-form table for
 hand-drawn PNG cells), the bidi run ordering of that encoder, the greedy wrap at
 spaces, mirrored brackets, Latin and digit runs kept forward, an all-Latin
-paragraph kept left-to-right, and the disc's own Japanese left alone. What is
+paragraph kept left-to-right, and the disc's own Japanese left alone. The
+ordering of a right-to-left paragraph is UAX #9 since 2026-11-21, taken from
+Xenosaga3PythonExtractor/langpack.py: ``bidi_levels`` (rules W1-W7, N0-N2,
+I1-I2, checked there against ICU 78) on the whole paragraph before the wrap,
+then ``reorder`` (L2) and mirroring (L4) per wrapped line. What is
 Episode II's: the glyph codes (``glyphs.py``: single bytes, A4 pairs, AD pairs,
 read from the USA executable), the widths (``font.Measurer``, the port of the
 game's width function, on the REBUILT font), the text tree (``textpack``'s
@@ -58,6 +62,18 @@ with no character of a scanned script is passed through unchanged, so an
 untouched tree encodes to itself. If any glyph has no slot or any block breaks
 its byte budget, nothing is written.
 
+Large alphabets (``scan --unlock kanji|kanji2``, glyphs.py ``UNLOCKS``): the glyph
+set is allocated for an executable whose pair gate also passes the kanji rows,
+and the encoder writes for that gate (``Encoder._finish_unlocked``): every glyph
+code is two bytes; a typed Latin-1 letter is written as its code A5 xx where the
+gate would pair it with the byte after it (¥, °-Ï in front of a byte A1-FE),
+in front of a two-byte code and at the end of a line (the menu's message line
+takes every high byte with the next byte); everything else keeps its retail
+bytes, and so does every string the project does not touch. ``scan --mono``
+draws a full-width script (Chinese, Japanese, Korean) in 19 px cells in every
+tier. The executable patch itself is written by the translation editor's build
+(``txbuild.apply_unlock``) or by ``python txbuild.py unlock``.
+
 Usage:
     python langpack.py scan    --iso DISC1.iso --text TREE --font F.ttf --script Arab --rtl --out FONTS
     python langpack.py encode  --text TREE --glyphset FONTS/glyphset.json --out TREE-ENC [--width-kind bank=360]
@@ -82,11 +98,22 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import font as fontmod                                                    # noqa: E402
 import textcodec                                                          # noqa: E402
 from font import Font, FontError                                          # noqa: E402
-from glyphs import (FIXED, PAIR, PREFER, SINGLE, TIERS, Glyph, GlyphError, GlyphSet,   # noqa: E402
-                    Tiers, battle_first_ok, from_png, visible_retail)
+from glyphs import (FIXED, PAIR, PREFER, SINGLE, TIERS, WIDE_TIERS, Glyph, GlyphError, GlyphSet,   # noqa: E402
+                    Tiers, battle_first_ok, from_png, prop_ink_limit, sides_text, tight_sides, visible_retail)
 
-MIRROR = {"(": ")", ")": "(", "[": "]", "]": "[", "{": "}", "}": "{", "<": ">", ">": "<",
-          "\u00ab": "\u00bb", "\u00bb": "\u00ab"}         # « » are Bidi_Mirrored too (Arabic quotation marks)
+# Bidi_Paired_Bracket pairs (UAX #9 BD14-BD16, BidiBrackets.txt) for the characters
+# this kit can meet, and Bidi_Mirroring_Glyph (rule L4) for those plus the angle
+# quotes and less/greater-than (mirrored, but not paired brackets). U+2329/U+232A
+# are canonically equivalent to U+3008/U+3009 and BD16 pairs canonical equivalents;
+# ICU does it by pushing an angle opener twice (``_BRACKET_ALT``). Same tables as
+# Xenosaga3PythonExtractor/langpack.py.
+_BRACKETS = "()[]{}（）［］｛｝〈〉《》「」『』【】〔〕〖〗〘〙〚〛｟｠｢｣⁅⁆⁽⁾₍₎\u2329\u232a"
+_OPEN = {_BRACKETS[i]: _BRACKETS[i + 1] for i in range(0, len(_BRACKETS), 2)}
+_CLOSE = {v: k for k, v in _OPEN.items()}
+_BRACKET_ALT = {"\u232a": "\u3009", "\u3009": "\u232a"}
+MIRROR = dict(_OPEN, **_CLOSE)
+MIRROR.update({"<": ">", ">": "<", "\u00ab": "\u00bb", "\u00bb": "\u00ab",     # « » (Arabic quotation marks)
+               "\u2039": "\u203a", "\u203a": "\u2039", "\u2264": "\u2265", "\u2265": "\u2264"})
 _EXE_AT = re.compile(r"### @0x([0-9A-Fa-f]+) max ")    # an exe-export block header
 DEFAULT_SPACE_PX = 9            # $xx1,8 + 1 in the subtitle and cfe states; assumed for the window
 ICON_PX = 19                    # &NN: an assumption (a fixed-width cell)
@@ -120,7 +147,11 @@ _SCRIPT_RANGES = sorted([
     (0x0600, 0x06FF, "Arab"), (0x0750, 0x077F, "Arab"), (0x08A0, 0x08FF, "Arab"),
     (0xFB50, 0xFDFF, "Arab"), (0xFE70, 0xFEFF, "Arab"),
     (0x0590, 0x05FF, "Hebr"), (0xFB1D, 0xFB4F, "Hebr"),
-    (0x0700, 0x074F, "Syrc"), (0x0780, 0x07BF, "Thaa"),
+    (0x0700, 0x074F, "Syrc"), (0x0860, 0x086F, "Syrc"), (0x0780, 0x07BF, "Thaa"),
+    # the other right-to-left scripts txtarget names with --script --rtl (its RTL_SCRIPTS):
+    # without a range here their letters belonged to no scanned script and were refused
+    (0x07C0, 0x07FF, "Nkoo"), (0x0800, 0x083F, "Samr"), (0x0840, 0x085F, "Mand"),
+    (0x10D00, 0x10D3F, "Rohg"), (0x1E900, 0x1E95F, "Adlm"),
     (0x0900, 0x097F, "Deva"), (0xA8E0, 0xA8FF, "Deva"), (0x0980, 0x09FF, "Beng"),
     (0x0A00, 0x0A7F, "Guru"), (0x0A80, 0x0AFF, "Gujr"), (0x0B80, 0x0BFF, "Taml"),
     (0x0C00, 0x0C7F, "Telu"), (0x0C80, 0x0CFF, "Knda"), (0x0D00, 0x0D7F, "Mlym"),
@@ -131,7 +162,7 @@ _SCRIPT_RANGES = sorted([
     (0x0400, 0x052F, "Cyrl"), (0x1C80, 0x1C8F, "Cyrl"), (0x2DE0, 0x2DFF, "Cyrl"), (0xA640, 0xA69F, "Cyrl"),
     (0x0370, 0x03FF, "Grek"), (0x1F00, 0x1FFF, "Grek"),
 ])
-RTL_SCRIPTS = {"Arab", "Hebr", "Syrc", "Thaa"}
+RTL_SCRIPTS = {"Arab", "Hebr", "Syrc", "Thaa", "Nkoo", "Samr", "Mand", "Rohg", "Adlm"}
 
 
 def script_of(ch: str) -> Optional[str]:
@@ -141,6 +172,26 @@ def script_of(ch: str) -> Optional[str]:
             return tag
         if o < lo:
             break
+    return None
+
+
+def _shared_claim(ch: str, claims: Dict[str, int]) -> Optional[int]:
+    """The config of a scanned script that ``ch`` is also written in (Unicode
+    Script_Extensions): the Arabic comma, semicolon and question mark belong to
+    N'Ko, Syriac, Thaana and Hanifi Rohingya too, and tatweel to Mandaic, Adlam,
+    ... So a ``--script Nkoo`` scan draws ، and ؟ from the N'Ko font instead of
+    refusing them as letters of no scanned script. Only for characters outside
+    ASCII and Latin-1, which the game draws itself."""
+    if not claims or ord(ch) < 0x100:
+        return None
+    try:
+        from fontTools import unicodedata as fu
+        ext = fu.script_extension(ch)
+    except Exception:                       # fontTools is required by the kit; be safe
+        return None
+    for tag in sorted(ext):
+        if tag in claims:
+            return claims[tag]
     return None
 
 
@@ -169,6 +220,67 @@ def _drawable(ch: str) -> bool:
         return False
 
 
+def _units(text: str) -> List[str]:
+    """A literal as units: each character, a ``⟦XX⟧`` escape as one."""
+    out, i = [], 0
+    while i < len(text):
+        m = _ESC.match(text, i)
+        if m:
+            out.append(m.group(0))
+            i = m.end()
+        else:
+            out.append(text[i])
+            i += 1
+    return out
+
+
+def _first_byte(unit: str) -> Optional[int]:
+    """The first byte the USA build writes for a unit (a character or a ``⟦XX⟧``
+    escape), or None when it has none (a character the build cannot write)."""
+    if len(unit) == 4 and unit[0] == "⟦":
+        return int(unit[1:3], 16)
+    if ord(unit) < 0x80:
+        return ord(unit)
+    try:
+        return _US.encode_char(unit)[0]
+    except textcodec.TextError:
+        return None
+
+
+def _lead_single(unit: str) -> Optional[int]:
+    """The byte of a typed Latin-1 letter that the unlocked gate takes for a lead
+    (¥ and ° to Ï: font.UNLOCK_LEADS), else None."""
+    if len(unit) != 1 or not 0xA0 <= ord(unit) <= 0xFF or unit in _US.CHARS:
+        return None
+    return ord(unit) if ord(unit) in fontmod.UNLOCK_LEADS else None
+
+
+def recode_leads(text: str) -> str:
+    """``text`` as it must be written for an executable with the kanji rows opened
+    (``font.UNLOCK_SITES``): the gate then reads a byte A5 or B0-CF followed by a
+    byte A1-FE as one pair, so a typed ¥ ° ± ... · ... É ... Ï that stands directly
+    in front of such a byte (another accented letter, a new glyph's code) is
+    written as its two-byte code A5 xx (``font.latin1_alt``: the same cell, the
+    same width). Everywhere else every byte stays what it was, so a line this
+    does not touch is written exactly as for the retail executable."""
+    units = _units(text)
+    out = []
+    for i, u in enumerate(units):
+        b = _lead_single(u)
+        nb = _first_byte(units[i + 1]) if b is not None and i + 1 < len(units) else None
+        if nb is not None and 0xA1 <= nb <= 0xFE:
+            out.append("".join(f"⟦{x:02X}⟧" for x in fontmod.latin1_alt(b)))
+        else:
+            out.append(u)
+    return "".join(out)
+
+
+def _mirror(ch: str) -> str:
+    """Rule L4: the mirrored character, when the USA build can draw it."""
+    m = MIRROR.get(ch)
+    return m if m and (_drawable(m) or _is_native(m)) else ch
+
+
 def _direction(word: str) -> str:
     """R (right-to-left strong), L (left-to-right strong), E (numbers), N."""
     classes = {unicodedata.bidirectional(c) for c in word}
@@ -179,6 +291,155 @@ def _direction(word: str) -> str:
     if classes & {"EN", "AN"}:
         return "E"
     return "N"
+
+
+def _strong(t: str) -> Optional[str]:
+    """Strong direction for N0-N2: L, or R (EN and AN count as R)."""
+    return "L" if t == "L" else ("R" if t in ("R", "AL", "EN", "AN") else None)
+
+
+def bidi_levels(chars: Sequence[str], base: int, classes: Optional[Sequence[str]] = None) -> List[int]:
+    """Embedding levels of one paragraph (UAX #9 rules W1-W7, N0-N2, I1-I2) with no
+    explicit embeddings or isolates: game text has none, so the paragraph is one
+    isolating run sequence with sos = eos = the paragraph direction. ``chars`` are
+    the paragraph's characters in logical order (an item that stands for an
+    escape or a control may be given as "" with its class in ``classes``).
+    Boundary neutrals (BN: joiners, format characters) are removed (X9) and take
+    the level of the character after them (the paragraph level at the end), as
+    ICU 78 places them. Rule L1 (trailing white space) is a
+    per-line rule: see ``Encoder._emit``. Ported from
+    Xenosaga3PythonExtractor/langpack.py (2026-11-21), unchanged."""
+    n = len(chars)
+    cls = list(classes) if classes is not None else [unicodedata.bidirectional(c) or "L" for c in chars]
+    keep = [i for i in range(n) if cls[i] not in ("BN", "LRE", "RLE", "LRO", "RLO", "PDF")]
+    t = [("ON" if cls[i] in ("LRI", "RLI", "FSI", "PDI") else cls[i]) for i in keep]
+    orig = list(t)
+    e = "R" if base & 1 else "L"
+    m = len(t)
+    # W1: NSM takes the type of the character before it (sos at the start)
+    for i in range(m):
+        if t[i] == "NSM":
+            t[i] = t[i - 1] if i else e
+    # W2: EN after AL (last strong) is AN; W3: AL is R
+    last = e
+    for i in range(m):
+        if t[i] in ("L", "R", "AL"):
+            last = t[i]
+        elif t[i] == "EN" and last == "AL":
+            t[i] = "AN"
+    t = ["R" if x == "AL" else x for x in t]
+    # W4: one ES between ENs, one CS between two numbers of the same type
+    for i in range(1, m - 1):
+        if t[i] == "ES" and t[i - 1] == "EN" and t[i + 1] == "EN":
+            t[i] = "EN"
+        elif t[i] == "CS" and t[i - 1] == t[i + 1] and t[i - 1] in ("EN", "AN"):
+            t[i] = t[i - 1]
+    # W5: a sequence of ETs next to an EN becomes EN
+    i = 0
+    while i < m:
+        if t[i] != "ET":
+            i += 1
+            continue
+        j = i
+        while j < m and t[j] == "ET":
+            j += 1
+        if (i and t[i - 1] == "EN") or (j < m and t[j] == "EN"):
+            t[i:j] = ["EN"] * (j - i)
+        i = j
+    # W6: remaining separators and terminators are ON; W7: EN after L is L
+    t = ["ON" if x in ("ES", "ET", "CS") else x for x in t]
+    last = e
+    for i in range(m):
+        if t[i] in ("L", "R"):
+            last = t[i]
+        elif t[i] == "EN" and last == "L":
+            t[i] = "L"
+    # N0: paired brackets (BD16: a stack of 63, mismatches skipped)
+    ch = [chars[i] for i in keep]
+    pairs, stack = [], []
+    for i in range(m):
+        if t[i] != "ON":
+            continue
+        c = ch[i]
+        if c in _OPEN:
+            if len(stack) == 63:
+                break
+            if _OPEN[c] in _BRACKET_ALT:
+                stack.append((i, _BRACKET_ALT[_OPEN[c]]))
+            stack.append((i, _OPEN[c]))
+        elif c in _CLOSE:
+            for k in range(len(stack) - 1, -1, -1):
+                if stack[k][1] == c:
+                    o = stack[k][0]
+                    pairs.append((o, i))
+                    if any(_strong(x) for x in t[o + 1:i]):
+                        while k and stack[k - 1][0] == o:     # ICU: a resolved pair drops
+                            k -= 1                            # the opener's synonym too,
+                    del stack[k:]                             # an N0d pair keeps it
+                    break
+    for o, c in sorted(pairs):
+        inside = {_strong(x) for x in t[o + 1:c]} - {None}
+        if e in inside:
+            new = e
+        elif inside:
+            new = next((_strong(t[k]) for k in range(o - 1, -1, -1) if _strong(t[k])), e)   # N0 c
+        else:
+            continue
+        # UAX #9 also gives marks right after a resolved bracket the bracket's
+        # type; ICU 78 does not (the mark stays the neutral W1 made it), and the
+        # kit follows ICU
+        for b in (o, c):
+            t[b] = new
+    # N1 / N2: neutrals take the direction around them, else the embedding's
+    i = 0
+    while i < m:
+        if t[i] not in ("B", "S", "WS", "ON"):
+            i += 1
+            continue
+        j = i
+        while j < m and t[j] in ("B", "S", "WS", "ON"):
+            j += 1
+        left = _strong(t[i - 1]) if i else e
+        right = _strong(t[j]) if j < m else e
+        t[i:j] = [left if left == right else e] * (j - i)
+        i = j
+    # I1 / I2
+    lv = []
+    for x in t:
+        if base & 1:
+            lv.append(base + 1 if x in ("L", "EN", "AN") else base)
+        else:
+            lv.append(base + (1 if x == "R" else 2 if x in ("EN", "AN") else 0))
+    out = [base] * n
+    nxt = base
+    pos = {k: j for j, k in enumerate(keep)}
+    for i in range(n - 1, -1, -1):
+        if i in pos:
+            nxt = out[i] = lv[pos[i]]
+        else:
+            out[i] = nxt
+    return out
+
+
+def reorder(levels: Sequence[int]) -> List[int]:
+    """Rule L2: the visual order (indices) of one line from its levels."""
+    order = list(range(len(levels)))
+    if not order:
+        return order
+    hi = max(levels)
+    lo = min(lv for lv in levels if lv & 1) if any(lv & 1 for lv in levels) else hi + 1
+    for lvl in range(hi, lo - 1, -1):
+        i = 0
+        while i < len(order):
+            if levels[order[i]] >= lvl:
+                j = i
+                while j < len(order) and levels[order[j]] >= lvl:
+                    j += 1
+                order[i:j] = order[i:j][::-1]
+                i = j
+            else:
+                i += 1
+    return order
 
 
 # --- Arabic presentation forms (the PNG-cell shaper) --------------------------------
@@ -248,57 +509,221 @@ def arabic_forms(word: str) -> List[str]:
 
 # --- shapers ---------------------------------------------------------------------
 
+# presentation form -> which logical neighbours it joins: 1 the next letter, 2 the previous one
+_FORM_JOINS: Dict[int, int] = {0x0640: 3}
+for _forms in _ARABIC.values():
+    if _forms[0] != 0x0640:
+        for _i, _cp in enumerate(_forms):
+            _FORM_JOINS[_cp] = (0, 2, 1, 3)[_i]
+for _iso, _fin in _LAM_ALEF.values():
+    _FORM_JOINS[_iso], _FORM_JOINS[_fin] = 0, 2
+
+LEFT, RIGHT = 1, 2      # HBShaper.joins / SimpleShaper.joins bits: the glyph joins its visual neighbour there
+
+
 class SimpleShaper:
-    """Hand-drawn PNG cells: one key per character (presentation forms for Arabic)."""
+    """Hand-drawn PNG cells: one key per character (presentation forms for Arabic).
+
+    ``joins`` (with ``tight``): key -> LEFT | RIGHT, the visual sides where a
+    cell joins its neighbour, from the Arabic presentation forms (an initial
+    form joins on its left in a right-to-left word, a final form on its right).
+    A cell of any other script is taken as joining on both sides."""
     name = "cells"
 
-    def __init__(self):
+    def __init__(self, tight: bool = False):
         self.notdef: set = set()
+        self.tight = tight
+        self.joins: Dict[str, int] = {}
 
     def keys(self, word: str, rtl: bool) -> List[str]:
         if any(0x0600 <= ord(c) <= 0x06FF for c in word):
-            seq = [f"u:{f}" for f in arabic_forms(word)]
+            forms = arabic_forms(word)
+            seq = [f"u:{f}" for f in forms]
+            if self.tight:
+                for f, k in zip(forms, seq):
+                    lg = _FORM_JOINS.get(ord(f), 0)        # logical: 1 next, 2 previous
+                    nxt, prev = (LEFT, RIGHT) if rtl else (RIGHT, LEFT)
+                    self.joins[k] = self.joins.get(k, 0) | (nxt if lg & 1 else 0) | (prev if lg & 2 else 0)
         else:
             seq = [f"u:{c}" for c in word if unicodedata.category(c) != "Mn"]
+            if self.tight:
+                for k in seq:
+                    self.joins[k] = LEFT | RIGHT
         return seq[::-1] if rtl else seq      # visual order, like HarfBuzz
 
     def glyph(self, key: str):
         return None
 
 
+JOIN_PX = 0.35          # both glyphs' ink within this many px of the pen boundary on one row = joined
+JOIN_STEP = 4           # rows sampled per pixel by HBShaper._touch
+# They join when they meet on this many sampled rows in a run (half a pixel of height). With
+# one row, two fonts (Geeza Pro, Damascus) called reh + waw joined: their tails cross the pen
+# line at a single height. Real joins meet on 5 to 9 rows (measured on ten fonts for the
+# Episode I kit, 2026-11-28).
+JOIN_ROWS = 3
+
+
+# One letter per joining script that joins on both sides (Arabic beh, N'Ko ka, the Indic
+# na…). With ``tight`` every cluster of the text is also shaped between two of them, after
+# one and before one, so a glyph gets every side the font can join it on, whatever else
+# the scanned text holds (HBShaper.keys). From the Episode III kit, 2026-11-28.
+JOIN_PARTNER = {"Arab": "\u0628", "Syrc": "\u0712", "Nkoo": "\u07de", "Adlm": "\U0001e922", "Mand": "\u0841",
+                "Rohg": "\U00010d01", "Mong": "\u1820", "Deva": "\u0928", "Beng": "\u09a8", "Guru": "\u0a28"}
+
+
+def _join_partner(script: Optional[str], piece: str) -> Optional[str]:
+    """The JOIN_PARTNER letter for a cluster: of the shaper's script when it has one,
+    else of the cluster's own script. The editor names the script only for a
+    right-to-left language (txtarget._scan_args), so Hindi, Bengali, Gurmukhi and
+    Mongolian are shaped with no script tag and are told apart here."""
+    if script:
+        return JOIN_PARTNER.get(script)
+    for ch in piece:
+        tag = script_of(ch) or ("Mong" if 0x1800 <= ord(ch) <= 0x18AF else None)
+        if tag:
+            return JOIN_PARTNER.get(tag)
+    return None
+
+
 class HBShaper:
-    """HarfBuzz shaping through glyphs.TTFRenderer; keys name glyph ids."""
+    """HarfBuzz shaping through glyphs.TTFRenderer; keys name glyph ids.
+
+    With ``tight`` the shaper also records ``joins``: key -> LEFT | RIGHT, the
+    visual sides where the font itself joins a glyph to its neighbour in some
+    word. Two neighbours join when, on one row, the left glyph's ink reaches the
+    pen boundary between them and the right glyph's ink starts there (both within
+    ``JOIN_PX``). That is a joining stroke (Arabic, Syriac, N'Ko, Adlam, Mandaic,
+    Hanifi Rohingya, Mongolian) or a headline (Devanagari, Bengali, Gurmukhi). A
+    letter that does not join (alef, dal, reh, waw, the Arabic comma) has its
+    side bearing there, so that side keeps its gap. Checked against the fonts'
+    own init/medi/fina forms on 2026-11-27 (Arial, Geeza Pro, SF Arabic, Noto
+    N'Ko, Syriac, Adlam, Mandaic, Hanifi Rohingya, Mongolian, Kohinoor).
+
+    A font may draw two forms with one glyph (Arial: isolated and final reh,
+    initial and medial beh), and a headline letter joins on its left only when it
+    is not first in its word. So the sides of a glyph would depend on which words
+    the scan saw, and a preview of one line would space it differently from a
+    build of the whole project (by 1 px per side). To settle that, each cluster is
+    also shaped between two ``JOIN_PARTNER`` letters of the script, after one and
+    before one: the glyph gets the union of the sides the font joins it on, from
+    the font alone."""
     name = "harfbuzz"
 
-    def __init__(self, renderer, script: Optional[str], language: Optional[str], max_cluster_px: int = 18):
+    def __init__(self, renderer, script: Optional[str], language: Optional[str], max_cluster_px: int = 18,
+                 tight: bool = False):
         self.r = renderer
         self.script = script
         self.language = language
         self.max_cluster = max_cluster_px
+        self.tight = tight
+        self.joins: Dict[str, int] = {}
+        # key -> [rows, rows]: the bitmap rows on which it meets its left and its right
+        # neighbour (the joining stroke). A glyph that lands in a fixed-width cell has
+        # those rows drawn on to the cell's edge (glyphs.wide_image)
+        self.join_rows: Dict[str, List[set]] = {}
+        self._rows: Dict[int, list] = {}
         self._parts: Dict[str, list] = {}
         self._adv: Dict[str, int] = {}
         self._cache: Dict[Tuple[str, bool], List[str]] = {}
+        self._probed: set = set()
         self.notdef: set = set()        # words the font had no glyph for
 
-    def keys(self, word: str, rtl: bool) -> List[str]:
+    def _row_extents(self, gid: int) -> list:
+        """(min x, max x) of the outline's crossings on each sampled row, font units
+        (None: no ink on that row). Rows run from 0.4 em below the baseline to
+        1.1 em above it, ``JOIN_STEP`` per pixel."""
+        got = self._rows.get(gid)
+        if got is not None:
+            return got
+        r = self.r
+        step = r.upem / (r.px * JOIN_STEP)
+        n = int(1.5 * r.px * JOIN_STEP) + 1
+        edges = []
+        for c in r.contours(gid):
+            for i in range(len(c)):
+                (x0, y0), (x1, y1) = c[i], c[(i + 1) % len(c)]
+                if y0 != y1:
+                    edges.append((x0, y0, x1, y1))
+        out = []
+        for k in range(n):
+            y = -0.4 * r.upem + (k + 0.5) * step
+            xs = [x0 + (y - y0) * (x1 - x0) / (y1 - y0) for x0, y0, x1, y1 in edges
+                  if (y0 <= y < y1) or (y1 <= y < y0)]
+            out.append((min(xs), max(xs)) if xs else None)
+        self._rows[gid] = out
+        return out
+
+    def _touch(self, a: list, b: list, boundary: float) -> List[int]:
+        """Do the glyphs ``a`` (left) and ``b`` (right), lists of (gid, x[, y]) in font
+        units, both reach the pen ``boundary`` between them on ``JOIN_ROWS`` sampled
+        rows in a run? -> the sampled rows of every such run (empty: they do not join).
+        A part's y is where the font put it (a mark raised or lowered by GPOS): its
+        rows are compared at the height they are drawn at."""
+        e = JOIN_PX / self.r.scale
+        step = self.r.upem / (self.r.px * JOIN_STEP)
+
+        def ext(parts):
+            rows = None
+            for part in parts:
+                gid, dx = part[0], part[1]
+                up = int(round((part[2] if len(part) > 2 else 0.0) / step))
+                ex = self._row_extents(gid)
+                if rows is None:
+                    rows = [None] * len(ex)
+                for k, v in enumerate(ex):
+                    if v is not None and 0 <= k + up < len(rows):
+                        lo, hi = v[0] + dx, v[1] + dx
+                        cur = rows[k + up]
+                        rows[k + up] = (lo, hi) if cur is None else (min(cur[0], lo), max(cur[1], hi))
+            return rows or []
+        hit: List[int] = []
+        run: List[int] = []
+        for k, (va, vb) in enumerate(zip(ext(a), ext(b))):
+            if va is not None and vb is not None and va[1] >= boundary - e and vb[0] <= boundary + e:
+                run.append(k)
+            else:
+                if len(run) >= JOIN_ROWS:
+                    hit += run
+                run = []
+        if len(run) >= JOIN_ROWS:
+            hit += run
+        return hit
+
+    def _bitmap_rows(self, sampled: List[int]) -> set:
+        """The bitmap rows the sampled rows fall on (glyphs.TTFRenderer draws font y at
+        bitmap y = baseline - y * scale)."""
+        r = self.r
+        return {int((r.baseline + 0.4 * r.px - (k + 0.5) / JOIN_STEP) // 1) for k in sampled}
+
+    def keys(self, word: str, rtl: bool, _probe: bool = False) -> List[str]:
         hit = self._cache.get((word, rtl))
         if hit is not None:
             return hit
         r = self.r
         glyphs = r.shape(word, "rtl" if rtl else "ltr", self.script, self.language)
-        if any(g[0] == 0 for g in glyphs):
+        if any(g[0] == 0 for g in glyphs) and not _probe:
             self.notdef.add(word)
         groups: List[list] = []
-        for g in glyphs:
-            if groups and groups[-1][0][1] == g[1]:
-                groups[-1].append(g)
+        pens: Dict[int, float] = {}
+        pen_all = 0.0
+        for n, g in enumerate(glyphs):
+            pens[n] = pen_all
+            pen_all += g[2]
+            if groups and groups[-1][0][1][1] == g[1]:
+                groups[-1].append((n, g))
             else:
-                groups.append([g])
+                groups.append([(n, g)])
         out = []
+        placed: List[Tuple[list, float]] = []      # per key: [(gid, x)], pen at its start (font units)
         for grp in groups:
             if len(grp) == 1:
-                out.append(f"g:{r.name}:{grp[0][0]}")
+                n, g = grp[0]
+                out.append(f"g:{r.name}:{g[0]}")
+                placed.append(([(g[0], pens[n] + g[3], g[4])], pens[n]))
                 continue
+            grp_pen = pens[grp[0][0]]
+            grp = [g for _, g in grp]
             pen = 0.0
             parts = []
             for gid, _, adv, xo, yo in grp:
@@ -309,8 +734,38 @@ class HBShaper:
                 self._parts[key] = parts
                 self._adv[key] = round(pen * r.scale)
                 out.append(key)
+                at, xs = grp_pen, []
+                for gid, _, adv, xo, yo in grp:
+                    xs.append((gid, at + xo, yo))
+                    at += adv
+                placed.append((xs, grp_pen))
             else:
-                out += [f"g:{r.name}:{gid}" for gid, *_ in grp]
+                at = grp_pen
+                for gid, _, adv, xo, yo in grp:
+                    out.append(f"g:{r.name}:{gid}")
+                    placed.append(([(gid, at + xo, yo)], at))
+                    at += adv
+        if self.tight:
+            for i in range(len(out) - 1):
+                met = self._touch(placed[i][0], placed[i + 1][0], placed[i + 1][1])
+                if met:
+                    rows = self._bitmap_rows(met)
+                    self.joins[out[i]] = self.joins.get(out[i], 0) | RIGHT
+                    self.joins[out[i + 1]] = self.joins.get(out[i + 1], 0) | LEFT
+                    self.join_rows.setdefault(out[i], [set(), set()])[1] |= rows
+                    self.join_rows.setdefault(out[i + 1], [set(), set()])[0] |= rows
+            if not _probe:
+                # each cluster's own characters between two partner letters, after one, before one
+                starts = sorted({grp[0][1][1] for grp in groups}) + [len(word)]
+                for a, b in zip(starts, starts[1:]):
+                    piece = word[a:b]
+                    if piece and (piece, rtl) not in self._probed:
+                        self._probed.add((piece, rtl))
+                        partner = _join_partner(self.script, piece)
+                        if partner and all(g[0] for g in r.shape(partner, "rtl" if rtl else "ltr",
+                                                                 self.script, self.language)):
+                            for ctx in (partner + piece + partner, partner + piece, piece + partner):
+                                self.keys(ctx, rtl, _probe=True)
         self._cache[(word, rtl)] = out
         return out
 
@@ -330,12 +785,15 @@ class HBShaper:
         return self.r.render_text(rest, key)
 
 
-def make_shaper(cfg: dict):
+def make_shaper(cfg: dict, joins: bool = False):
+    """The shaper of one langpack config. ``joins``: also record which sides of each
+    glyph join (lang-scan with a tight config; encoding needs no such record)."""
+    tight = joins and bool(cfg.get("tight"))
     if cfg.get("ttf"):
         from glyphs import TTFRenderer
         r = TTFRenderer(cfg["ttf"], cfg.get("px", 18.0), cfg.get("baseline", 19), cfg.get("face", 0))
-        return HBShaper(r, cfg.get("script"), cfg.get("language"))
-    return SimpleShaper()
+        return HBShaper(r, cfg.get("script"), cfg.get("language"), tight=tight)
+    return SimpleShaper(tight=tight)
 
 
 # --- the encoder -------------------------------------------------------------------
@@ -366,6 +824,7 @@ class Encoder:
         self.configs = configs
         self.gs = glyphset
         self.adr = adr
+        self.unlocked = getattr(adr, "unlock", "none") != "none"     # the kanji rows are open: recode_leads
         self.metrics = metrics
         self.rtl = rtl
         self.widths = dict(widths or {})
@@ -394,11 +853,14 @@ class Encoder:
         self.where = ""
         self._claims = {c.get("script"): i for i, c in enumerate(configs) if c.get("script")}
         self._catchall = next((i for i, c in enumerate(configs) if not c.get("script")), None)
+        # lang-scan --han: Chinese characters, kana and full-width forms are a
+        # translation's own letters (drawn from the font), not the disc's Japanese
+        self._han = next((i for i, c in enumerate(configs) if c.get("han")), None)
 
     # configs and shapers
     def shaper(self, i: int):
         if self._shapers[i] is None:
-            self._shapers[i] = make_shaper(self.configs[i])
+            self._shapers[i] = make_shaper(self.configs[i], joins=self.collect)
         return self._shapers[i]
 
     def char_class(self, ch: str):
@@ -410,6 +872,11 @@ class Encoder:
         tag = script_of(ch)
         if tag in self._claims:
             return self._claims[tag]
+        shared = _shared_claim(ch, self._claims)
+        if shared is not None:
+            return shared
+        if self._han is not None and _is_native(ch) and not _drawable(ch):
+            return self._han
         if _is_native(ch) or _drawable(ch):
             return "n"
         if self._catchall is not None:
@@ -428,7 +895,7 @@ class Encoder:
     # measuring
     def lit_width(self, text: str) -> int:
         try:
-            data = _US.from_text(text)
+            data = _US.from_text(recode_leads(text) if self.unlocked else text)
             return self.adr.measurer(self.metrics, han=True, prop=True, xx1=self.space_px - 1).width(data)
         except (FontError, textcodec.TextError):
             return 0
@@ -440,15 +907,32 @@ class Encoder:
 
     # tokens -> items
     def _runs(self, units: List[str]) -> List[Tuple[object, str]]:
+        """(class, text) runs of a word. A run a config shapes has the class
+        ``(config, sub)``, split by bidi class so one shaped run never straddles
+        two embedding levels: R right-to-left letters, L left-to-right letters,
+        D digits (Arabic-Indic: AN / EN), N a neutral (one character a run).
+        Marks and joiners stay with the run before them."""
         out: List[Tuple[object, str]] = []
         for u in units:
+            single = False
             if u.startswith("⟦") and len(u) == 4:
                 cls = "e"
             elif _joiner(u) and out and not isinstance(out[-1][0], str):
                 cls = out[-1][0]
             else:
                 cls = self.char_class(u)
-            if out and out[-1][0] == cls:
+                if isinstance(cls, int):
+                    bd = unicodedata.bidirectional(u)
+                    if bd in ("NSM", "BN", "") and out and isinstance(out[-1][0], tuple) and out[-1][0][0] == cls:
+                        cls = out[-1][0]
+                    else:
+                        sub = ("R" if bd in ("R", "AL") else "D" if bd in ("EN", "AN")
+                               else "L" if bd in ("L", "NSM", "BN", "") else "N")
+                        single = sub == "N"
+                        cls = (cls, sub)
+            if single:
+                out.append((cls, u))
+            elif out and out[-1][0] == cls:
                 out[-1] = (cls, out[-1][1] + u)
             else:
                 out.append((cls, u))
@@ -470,12 +954,13 @@ class Encoder:
                 bytes_ = _US.from_text(text)
                 d = "L" if any(b >= 0x80 for b in bytes_) else "N"
                 it = Item("lit", text, d=d, width=self.lit_width(text))
-            elif isinstance(cls, int):
-                d = _direction(text)
+            elif isinstance(cls, tuple):
+                cls, sub = cls
+                d = "R" if sub == "R" else _direction(text)      # (a run is one bidi class: _runs)
                 if self.only is not None and cls != self.only:
                     it = Item("keys", text, d=d)
                 else:
-                    keys = self.shaper(cls).keys(text, d == "R")
+                    keys = self.shaper(cls).keys(text, sub == "R")
                     self.script_uses[self.configs[cls].get("script") or "*"] += len(keys)
                     if self.collect:
                         self.counts.update(keys)
@@ -496,11 +981,6 @@ class Encoder:
             it.pre, it.state = pre, dict(state)
             pre = ""
             items.append(it)
-        # UBA W5: a currency or percent sign (ET) next to a number takes the number's direction
-        for i, it in enumerate(items):
-            if it.kind == "lit" and it.text and all(unicodedata.bidirectional(c) == "ET" for c in it.text):
-                if any(0 <= j < len(items) and items[j].dir == "E" for j in (i - 1, i + 1)):
-                    it.dir = "E"
         return items
 
     def items(self, text: str, state: dict) -> Tuple[List[Item], dict]:
@@ -609,51 +1089,96 @@ class Encoder:
         return lines
 
     # emitting
-    def _order(self, items: List[Item], base_rtl: bool) -> List[int]:
-        if not base_rtl:                 # a left-to-right paragraph (or --ltr): logical order
-            for it in items:
-                it.level = 0
-            return list(range(len(items)))
-        base = 1
-        levels: List[Optional[int]] = []
-        for it in items:
-            if it.dir == "R":
-                levels.append(1)
-            elif it.dir in ("L", "E"):
-                levels.append(2 if base_rtl else 0)
+    def _resolve(self, items: List[Item], base: int) -> List[Item]:
+        """Resolve the paragraph's embedding levels (``bidi_levels``, UAX #9) over all
+        its items at once, before the wrap: brackets pair and numbers bind across
+        what will become a line break, as UAX #9 resolves a paragraph before line
+        breaking. What the pass classifies: every character of a literal or a
+        shaped run by its own Bidi_Class; a ``⟦XX⟧`` escape as one unit (L when its
+        run holds a byte of 0x80 or more, a glyph code; else a neutral); a button
+        tag ``<○>`` and an icon ``&NN`` as one neutral each; a space as WS; an item
+        that is only control codes as a boundary neutral (it takes the level of
+        what follows it). A literal whose characters land on different levels is
+        split there (each piece re-measured); a shaped run is one level by
+        construction (``_runs``). Adapted from Xenosaga3PythonExtractor."""
+        chars: List[str] = []
+        classes: List[str] = []
+        owner: List[int] = []
+        unit_lists: List[List[str]] = []
+        for n, it in enumerate(items):
+            us: List[str] = []
+            if it.kind == "space":
+                units = [(it.text, "WS")]
+            elif it.kind == "ctrl":
+                units = [("", "BN")]
+            elif it.kind == "icon" or it.verbatim:
+                units = [("", "ON")]
+            elif it.kind == "lit":
+                us = _units(it.text)
+                esc = None
+                if any(len(u) == 4 and u[0] == "⟦" for u in us):
+                    try:
+                        hi = any(b >= 0x80 for u in us if len(u) == 4 and u[0] == "⟦" for b in _US.from_text(u))
+                    except textcodec.TextError:
+                        hi = True
+                    esc = "L" if hi else "ON"
+                units = [("", esc) if len(u) == 4 and u[0] == "⟦" else (u, unicodedata.bidirectional(u) or "L")
+                         for u in us]
             else:
-                levels.append(None)
-        for i, lv in enumerate(levels):
-            if lv is None:
-                prev = next((levels[j] for j in range(i - 1, -1, -1) if levels[j] is not None), base)
-                nxt = next((levels[j] for j in range(i + 1, len(levels)) if levels[j] is not None), base)
-                levels[i] = prev if prev == nxt else base
-        for it, lv in zip(items, levels):
-            it.level = lv
-        order = list(range(len(items)))
-        for lv in (2, 1):               # UBA L2: reverse runs at each level from the highest down to 1
-            i = 0
-            while i < len(order):
-                if levels[order[i]] >= lv:
+                units = [(c, unicodedata.bidirectional(c) or "L") for c in it.text] or [("", "L")]
+            unit_lists.append(us)
+            for c, k in units:
+                chars.append(c)
+                classes.append(k)
+                owner.append(n)
+        lv = bidi_levels(chars, base, classes)
+        per: List[List[int]] = [[] for _ in items]
+        strong: List[List[int]] = [[] for _ in items]
+        for n, v, k in zip(owner, lv, classes):
+            per[n].append(v)
+            if k != "BN":
+                strong[n].append(v)
+        out: List[Item] = []
+        for it, levels, own, us in zip(items, per, strong, unit_lists):
+            if it.kind == "lit" and us and len(set(levels)) > 1:
+                i, first = 0, True
+                while i < len(levels):
                     j = i
-                    while j < len(order) and levels[order[j]] >= lv:
+                    while j < len(levels) and levels[j] == levels[i]:
                         j += 1
-                    order[i:j] = order[i:j][::-1]
+                    sub = "".join(us[i:j])
+                    piece = Item("lit", sub, d=_direction(_ESC.sub("", sub)),
+                                 width=self.lit_width(sub) if it.width else 0,
+                                 pre=it.pre if first else "", state=it.state)
+                    piece.level = levels[i]
+                    out.append(piece)
+                    first = False
                     i = j
-                else:
-                    i += 1
-        return order
+                continue
+            # a joiner (BN) sits on the next character's level (ICU), but it was
+            # shaped into this run, so the run's own characters decide its level
+            it.level = max(own or levels) if levels else base
+            out.append(it)
+        return out
 
     def _emit(self, items: List[Item], base_rtl: bool, start: dict, end: dict, pad_to: int = 0
               ) -> List[Tuple[str, str]]:
-        """-> atoms ('t', text) / ('k', key) in visual order."""
-        order = self._order(items, base_rtl)
+        """-> atoms ('t', text) / ('k', key) in visual order. A left-to-right
+        paragraph (or --ltr) is written in logical order; a right-to-left one is
+        reordered from the levels ``_resolve`` gave its items (rules L1, L2), and
+        ``_render`` reverses and mirrors the literals on odd levels (L4)."""
         atoms: List[Tuple[str, str]] = []
-        if order == list(range(len(items))) and not base_rtl:
+        if not base_rtl:
             for it in items:
                 atoms.append(("t", it.pre))
                 atoms += self._render(it, False)
             return [a for a in atoms if a[0] == "k" or a[1]]
+        levels = [it.level for it in items]
+        k = len(items)                   # L1: trailing white space (and bare codes among it)
+        while k and items[k - 1].kind in ("space", "ctrl"):
+            k -= 1
+            levels[k] = 1
+        order = reorder(levels)          # L2
         cur = dict(start)
         if items:                        # codes in front of the first logical word stay first
             atoms.append(("t", _strip_state(items[0].pre)))
@@ -685,10 +1210,10 @@ class Encoder:
             return [("t", it.text)]
         if it.kind in ("space", "lit"):
             s = it.text
-            if rtl and it.kind == "lit" and it.level == 1 and not it.verbatim:   # neutral ASCII inside RTL
-                s = "".join(MIRROR.get(c, c) for c in s)
-                if it.dir == "N" and not _ESC.search(s):
-                    s = s[::-1]
+            if rtl and it.kind == "lit" and it.level & 1 and not it.verbatim:
+                # an odd level: the piece reads right to left (L2), its brackets mirrored (L4);
+                # a ⟦XX⟧ escape is one unit
+                s = "".join(u if len(u) == 4 and u[0] == "⟦" else _mirror(u) for u in reversed(_units(s)))
             return [("t", s)]
         if it.kind == "keys":
             if not it.keys:                                    # another config's run (scan --script)
@@ -733,10 +1258,111 @@ class Encoder:
                         f"such as ¡ ¢ ¤ ¦ or the soft hyphen stands in front of it)")
         return None
 
+    def _finish_unlocked(self, atoms) -> Tuple[str, Optional[str]]:
+        """One line for an executable with the kanji rows opened: (the text to write,
+        a problem or None). The line is ``_atoms_text`` with ``recode_leads`` applied
+        across the atoms; then the bytes are read as the patched gate reads them, and
+        every typed letter, every A5 code and every glyph code must be read as it was
+        written (a lone ¡ ¢ ¤ ¦ in front of a glyph still is not). A typed letter
+        that the RETAIL gate would not read where it stands (it follows a kanji-row
+        code whose second byte is A4, A6 or AD, or the A5 code of ¥) is written as
+        ``⟦XX⟧``: text-import checks typed letters against the retail gate
+        (``textcodec.check_typed``) and writes escapes as they are."""
+        units: List[Tuple[Optional[bytes], bool, str]] = []        # bytes, checked, text
+        for kind, v in atoms:
+            if kind != "t":
+                if v in self.gs.slots:
+                    code = self.gs.code_bytes(v)
+                    units.append((code, True, "".join(f"⟦{b:02X}⟧" for b in code)))
+                else:
+                    units.append((b"\xa1\xa1", False, "⟦A1⟧⟦A1⟧"))    # no slot: encode refuses anyway
+                continue
+            for u in _units(v):
+                if len(u) == 4 and u[0] == "⟦":
+                    b = int(u[1:3], 16)
+                    prev = units[-1] if units else None
+                    if prev and prev[2] != "" and len(prev[2]) == 4 and prev[2][0] == "⟦" and len(prev[0]) == 1 \
+                            and self.adr.two_byte(prev[0][0], b):
+                        units[-1] = (prev[0] + bytes((b,)), False, prev[2] + u)     # a typed pair: ⟦A4⟧⟦A5⟧
+                    else:
+                        units.append((bytes((b,)), False, u))
+                elif ord(u) < 0x80:
+                    units.append((u.encode("ascii"), False, u))
+                else:
+                    try:
+                        units.append((_US.encode_char(u), True, u))
+                    except textcodec.TextError:
+                        units.append((None, False, u))              # text-import reports it
+        # Typed Latin-1 letters that must become their two-byte code A5 xx, right to left:
+        # (a) a letter the gate would pair with the byte after it: ¥ and °-Ï (the new leads)
+        #     in front of a byte A1-FE, ¡ and ¢ in front of one of their listed trails, and
+        #     ¤ ¦ and the soft hyphen always (retail leads that take any byte);
+        # (b) in a menu string (.txd) only: any letter in front of a two-byte code, or at
+        #     the end of the line: the menu's message line takes every high byte together
+        #     with the byte after it (glyphs.Tiers), so a lone byte there would split the
+        #     code behind it, or take the line's end or its \\n with it. Every other kind of
+        #     text goes through the gate, which reads such a letter alone exactly as the
+        #     retail gate does: there it stays one byte, as in a build without the unlock
+        #     (a byte-limited battle or program string must not grow for nothing).
+        # The pair ¡ü (A1 FC) is never touched: those bytes end the retail tutorial lines.
+        def typed(j):
+            d, _c, t = units[j]
+            return d[0] if len(t) == 1 and d is not None and len(d) == 1 and 0xA0 <= d[0] <= 0xFD else None
+        for i in range(len(units) - 1, -1, -1):
+            b = typed(i)
+            if b is None:
+                continue
+            if (b == 0xA1 and i + 1 < len(units) and typed(i + 1) == 0xFC) or (b == 0xFC and i and typed(i - 1) == 0xA1):
+                continue
+            nxt = units[i + 1][0] if i + 1 < len(units) else None
+            if b in (0xA4, 0xA6, 0xAD) or (nxt is not None and self.adr.two_byte(b, nxt[0])) \
+                    or (self.kind == "menu" and (
+                        i + 1 == len(units) or (nxt is not None and len(nxt) == 2 and nxt[0] >= 0x80)
+                        or units[i + 1][2] in ("\\", "$", "&"))):  # a \\n break, a $code;, an &NN icon
+                code = fontmod.latin1_alt(b)
+                units[i] = (code, True, "".join(f"⟦{x:02X}⟧" for x in code))
+        text = "".join(u for _d, _c, u in units)
+        if any(d is None for d, _c, _u in units):
+            return text, None
+        data = b"".join(d for d, _c, _u in units)
+        starts, i = {}, 0
+        while i < len(data):
+            n = self.adr.glyph(data + b"\x00", i).length if data[i] >= 0x80 else 1
+            starts[i] = n
+            i += n
+        retail, i = {}, 0
+        while i < len(data):
+            n = _US.read(data, i) if data[i] >= 0x80 else 1
+            retail[i] = n
+            i += n
+        pos, out = 0, []
+        for d, chk, u in units:
+            if chk and starts.get(pos) != len(d):
+                return text, (f"{self.where}: {u} would not be read as written with the kanji rows opened "
+                              f"(a lone lead byte such as ¡ ¢ ¤ ¦ or the soft hyphen stands in front of it)")
+            if chk and len(u) == 1 and retail.get(pos) != len(d):
+                u = "".join(f"⟦{b:02X}⟧" for b in d)
+            out.append(u)
+            pos += len(d)
+        return "".join(out), None
+
+    def _plain_unlocked(self, text: str) -> str:
+        """A piece with no letter of the new script (a body the encoder leaves alone, a
+        speaker's name, the text between two breaks), for an executable with the kanji
+        rows opened. A problem is recorded as ``paragraph`` records one: a line that
+        would not be read as written is refused, not built."""
+        done, why = self._finish_unlocked([("t", text)])
+        if why and not self.collect:
+            self.warnings.append(why)
+            self.errors.append(why)
+        return done
+
     def paragraph(self, text: str, state: dict, width: int, rtl_ok: bool, pad: bool) -> Tuple[List[str], dict]:
         items, end_state = self.items(text, state)
         has_r = any(it.dir == "R" for it in items)
         base_rtl = has_r and rtl_ok
+        if base_rtl:                     # levels on the whole paragraph, before the wrap
+            items = self._resolve(items, 1)
         if base_rtl and not width and self.kind == "bank" and not self.collect:
             self.warnings.append(f"{self.where}: a right-to-left paragraph encoded with no --width; the field window "
                                  f"re-wraps lines that are too wide from the left (give --width-kind bank=PX)")
@@ -745,15 +1371,16 @@ class Encoder:
         for line in lines:
             end = dict(line[-1].state) if line else dict(cur)
             atoms = self._emit(line, base_rtl, cur, end, width if pad and base_rtl and width else 0)
+            done = self._finish_unlocked(atoms) if self.unlocked else None
             if self.collect:
                 if not self._emitted_any:
                     self._first = atoms[:1]
             else:
-                why = self._check_atoms(atoms)
+                why = done[1] if done else self._check_atoms(atoms)
                 if why:
                     self.warnings.append(why)
                     self.errors.append(why)
-            text_out = self._atoms_text(atoms)
+            text_out = done[0] if done else self._atoms_text(atoms)
             w = sum(it.width for it in line)
             if w > self.widest.get(self.kind, (-1, ""))[0]:
                 self.widest[self.kind] = (w, f"{self.where}: {text[:50]}")
@@ -771,7 +1398,9 @@ class Encoder:
         target = self.targets(body)
         self._note_typed(body, target)
         if not target:
-            return body
+            if not self.unlocked or self._disc_own(body):
+                return body
+            return self._plain_unlocked(body)
         width = self.widths.get(kind, 0)
         rtl_ok = self.rtl is not False
         pad = self.align == "right" and kind in ("bank", "menu")
@@ -783,6 +1412,8 @@ class Encoder:
             if self.targets(inner):
                 lines, _ = self.paragraph(inner, {}, 0, rtl_ok, False)
                 inner = "".join(lines)
+            elif self.unlocked:
+                inner = self._plain_unlocked(inner)
             head, body = "[" + inner + "]", body[j + 1:]
             self._emitted_any = True
         parts = _BREAK.split(body)
@@ -791,7 +1422,7 @@ class Encoder:
         out = []
         for p in parts:
             if not p.strip(" ") or not self.targets(p):
-                out.append(p)
+                out.append(self._plain_unlocked(p) if self.unlocked else p)
                 if p:
                     state = self.items(p, state)[1]
                     self._emitted_any = True
@@ -808,6 +1439,26 @@ class Encoder:
         if res.startswith("#"):
             res = "⟦23⟧" + res[1:]
         return res
+
+    def _disc_own(self, body: str) -> bool:
+        """Is this body (with no letter of the new script) a string of the disc that no
+        player sees and nobody typed: a developer line (EUC-JP shown as Latin-1 such as
+        'Í½È÷£±', ``glyphs.visible_retail``), or a program string that still holds its
+        retail bytes (data, pointers)? With the kanji rows opened such a string is
+        written back exactly as it is: recoding its "letters" would make it longer than
+        its place (a hidden battle placeholder of 6 bytes became 9 and stopped a build
+        that never touched it, seen 2026-11-30) and would change data."""
+        try:
+            data = _US.from_text(body)
+        except textcodec.TextError:
+            return False
+        if self.kind == "exe":
+            m = _EXE_AT.search(self.where)
+            if self.retail_exe is None or not m:
+                return False
+            rel = self.where.split(" ### ", 1)[0].rsplit("/", 1)[-1]
+            return self.retail_exe.get(rel, {}).get(int(m.group(1), 16)) == data
+        return not visible_retail(data)
 
     def _note_typed(self, body: str, target: bool) -> None:
         """Record the cell of every non-ASCII character the tree types that the USA
@@ -1111,9 +1762,33 @@ def load_langpack(glyphset_path) -> dict:
     return d
 
 
+_EXE_STRINGS: Dict[tuple, Dict[str, Dict[int, bytes]]] = {}
+
+
 def retail_exe_strings(iso_path) -> Dict[str, Dict[int, bytes]]:
     """{tree file name (BOOT.exe.txt, OV01.OVL.exe.txt, ...): {address: bytes}} of every
-    string exe-export lists for this disc's executables (exetext.ExeSet)."""
+    string exe-export lists for this disc's executables (exetext.ExeSet).
+
+    Kept per file state (path, size, mtime): reading the executables' strings takes
+    about 6 s, and the editor's preview of a program string scans up to three times
+    per keystroke pause (txtarget._scan_fit). Callers only read the result."""
+    try:
+        stt = os.stat(iso_path)
+        key = (str(Path(iso_path).resolve()), stt.st_size, stt.st_mtime_ns)
+    except OSError:
+        key = None
+    got = _EXE_STRINGS.get(key) if key else None
+    if got is not None:
+        return got
+    got = _retail_exe_strings(iso_path)
+    if key:
+        for k in [k for k in _EXE_STRINGS if k[0] == key[0]]:
+            del _EXE_STRINGS[k]
+        _EXE_STRINGS[key] = got
+    return got
+
+
+def _retail_exe_strings(iso_path) -> Dict[str, Dict[int, bytes]]:
     import exetext
     from iso9660 import IsoImage
     iso = IsoImage(str(iso_path))
@@ -1189,6 +1864,15 @@ def cmd_scan(a) -> int:
             iso.close()
     except (region.UnknownBuild, FontError) as e:
         raise LangError(str(e))
+    unlock = getattr(a, "unlock", None) or "none"
+    if adr.unlock != "none":
+        raise LangError(f"{a.iso}: its executable already carries the large-alphabet patch ({adr.unlock}); scan "
+                        f"the retail disc and pass --unlock")
+    retail_adr = adr
+    try:
+        adr = adr.unlocked(unlock)
+    except FontError as e:
+        raise LangError(str(e))
     if bool(a.font0) != bool(a.font1):
         raise LangError("give both --font0 and --font1 (the previous scan's two files), or neither")
     if a.font0:
@@ -1211,10 +1895,16 @@ def cmd_scan(a) -> int:
         configs = list(load_langpack(a.extend)["configs"])
         if gs.exe_sha256 and gs.exe_sha256 != exe_sha:
             raise LangError("the --extend glyphset was made for another executable")
+        if gs.unlock != unlock:
+            raise LangError(f"the --extend glyphset was made with --unlock {gs.unlock}; pass the same")
     if a.font:
         cfg = {"ttf": str(Path(a.font).resolve()), "face": a.face, "px": a.px, "baseline": a.baseline,
                "script": a.script, "language": a.language, "rtl": bool(a.rtl), "prefer": a.prefer,
                "tight": bool(a.tight)}
+        if getattr(a, "han", False):
+            cfg["han"] = True
+        if getattr(a, "mono", False):
+            cfg["mono"] = True
     else:
         cfg = {"cells": str(Path(a.cells).resolve()), "keys": str(Path(a.keys).resolve()), "script": a.script,
                "rtl": bool(a.rtl), "prefer": a.prefer, "tight": bool(a.tight)}
@@ -1260,16 +1950,36 @@ def cmd_scan(a) -> int:
                         + ", ".join(f"{k} ({gs.glyphs[k].cut} px outside)" for k in cut[:8])
                         + ". Try a smaller --px or another --baseline")
     narrowed = [k for k in new if getattr(gs.glyphs[k], "narrowed", 1.0) < 1.0]
+    # --tight: the sides where the font joins each glyph to its neighbour (HBShaper.joins)
+    joins = getattr(shaper, "joins", {})
+    tight = ({k: sides_text(joins.get(k, 0) & LEFT, joins.get(k, 0) & RIGHT) for k in order}
+             if cfg.get("tight") else False)
+    # ... and the bitmap rows of each join, for a joining glyph that lands in a fixed-width cell
+    join_rows = ({k: [sorted(v[0]), sorted(v[1])] for k, v in getattr(shaper, "join_rows", {}).items()}
+                 if cfg.get("tight") else {})
+    mono = bool(cfg.get("mono"))
     for k in order:
         g = gs.glyphs[k]
-        enc.provisional[k] = fontmod.FIXED_ADVANCE if g.ink_width > 18 else (g.ink_width + 2 if g.bounds else
-                                                                              (g.advance_hint or 6))
+        sides = tight.get(k, "") if tight else ""
+        if mono or g.ink_width > prop_ink_limit(tight_sides(sides)):
+            enc.provisional[k] = fontmod.FIXED_ADVANCE
+        else:                               # the advance the slot will get (right - left + 3)
+            left, right, _ = GlyphSet._prop_metrics(g, sides)
+            enc.provisional[k] = right - left + 3
     limited = {k for k in order if enc.kinds_of[k] & set(LIMITED_KINDS)}
     # the reserve: the base cells, every cell the disc's visible retail text reaches, --keep, minus --reclaim
     t0 = Tiers(adr)
     candidates = set(t0.all_codes) - set(t0.reserved)
     print(f"scanning the visible retail text of {Path(a.iso).name} for cells it uses ...")
-    used_by_retail = __import__("glyphs").retail_reserve(a.iso, adr, candidates)
+    # read as the retail gate reads it (the unlocked gate reads visible retail text the same way:
+    # glyphs.unlock_conflicts), over every cell any unlock could give out, so that the room each
+    # unlock has is known whichever one this scan allocates for
+    t_all = Tiers(retail_adr.unlocked("kanji2"))
+    # (plus the plain candidates: the cells of the lone bytes 9F, FE and FF have no code
+    # under an unlock, and a plain build can still hand them out)
+    every = (set(t_all.all_codes) - set(t_all.reserved)) | candidates
+    used_all = __import__("glyphs").retail_reserve(a.iso, retail_adr, every)
+    used_by_retail = {c: v for c, v in used_all.items() if c in candidates}
     reserve = {c: f"retail text ({n} uses, e.g. {ex})" for c, (n, ex) in used_by_retail.items()}
     for c in gs.reserved:
         if c in candidates:
@@ -1313,15 +2023,29 @@ def cmd_scan(a) -> int:
     for c in sorted(reserve):
         if c in tiers.all_codes:
             print(f"  cell {c} (code {tiers.code(c).hex().upper()}): {reserve[c]}")
+    if unlock != "none":
+        n_conf, ex_conf = __import__("glyphs").unlock_conflicts(a.iso, retail_adr)
+        if n_conf:
+            print(f"warning: {n_conf} visible retail line(s) of this disc read differently with the kanji rows "
+                  f"opened (a lone ¥ or °-Ï byte in front of another high byte): " + "; ".join(ex_conf)
+                  + ". The editor's build writes them again with the right codes (txbuild.gate_conflict_rows); "
+                    "on the command-line route, put them in the tree unchanged so lang-encode recodes them")
     before = set(gs.slots)
     try:
         gs.allocate(tiers, order, limited=limited, battle_first=firsts, prefer=cfg["prefer"],
-                    prop_only=a.prop_only, tight=bool(cfg.get("tight")))
+                    prop_only=a.prop_only, tight=tight, mono=mono, join_rows=join_rows)
     except GlyphError as e:
         free = tiers.counts({s["cell"] for s in gs.slots.values()})
-        raise LangError(f"{e}. Free cells: " + ", ".join(f"{t} {free[t][1]}" for t in TIERS)
+        everything = dict(reserve)
+        for c, (n, ex) in used_all.items():
+            everything.setdefault(c, f"retail text ({n} uses, e.g. {ex})")
+        room = __import__("glyphs").capacity(retail_adr, everything)
+        raise LangError(f"{e}. Free cells: " + ", ".join(f"{t} {free[t][1]}" for t in tiers.tiers)
                         + f"; this translation needs {len(order)} distinct glyphs for script "
-                          f"{cfg['script'] or '(any)'}. Fewer glyphs: a smaller --px merges nothing, but "
+                          f"{cfg['script'] or '(any)'}. The font has room for {room['none']} new letters as "
+                          f"the executable is, {room['kanji']} with the kanji rows opened (--unlock kanji) "
+                          f"and {room['kanji2']} with the font's second block too (--unlock kanji2). "
+                          f"Fewer glyphs: a smaller --px merges nothing, but "
                           f"reducing conjuncts, --prop-only off, or --reclaim can help")
     gs.reserved = sorted(set(gs.reserved) | set(reserve))
     for f in (f0, f1):
@@ -1345,19 +2069,33 @@ def cmd_scan(a) -> int:
     for k in set(gs.slots) - before:
         s = gs.slots[k]
         newcells.add(s["cell"])
-        if s["tier"] != FIXED:
+        if s["tier"] not in WIDE_TIERS:
             newcells.add(s["cell"] + fontmod.PROP_CELL_SHIFT)
     (out / "sheet0_preview.png").write_bytes(__import__("glyphs").sheet_preview(f0, newcells))
     # report
     print(f"scanned {len(roots)} tree(s): {sum(enc.counts.values())} glyph uses, {len(order)} distinct glyphs "
           f"for script {cfg['script'] or '(any)'}; {len(set(gs.slots) - before)} new, {len(gs.slots)} in the glyphset")
     counts = tiers.counts({s["cell"] for s in gs.slots.values()})
-    for t in TIERS:
+    for t in tiers.tiers:
         print(f"  tier {t:<6} used {counts[t][0]:>3}  free {counts[t][1]:>3}")
     by_tier = Counter(gs.slots[k]["tier"] for k in order if k in gs.slots)
     print(f"  script {cfg['script'] or '(any)'}: {len(order)} glyphs ("
-          + ", ".join(f"{by_tier[t]} {t}" for t in TIERS) + f"), {len(limited)} in size-limited text, "
+          + ", ".join(f"{by_tier[t]} {t}" for t in tiers.tiers) + f"), {len(limited)} in size-limited text, "
           f"{len(firsts)} first in a battle section")
+    if unlock != "none":
+        cells = sorted(s["cell"] for s in gs.slots.values())
+        print(f"  unlock {unlock}: the executable must carry the large-alphabet patch (txbuild.py unlock; a project build writes it itself); "
+              f"cells {cells[0]}-{cells[-1]}, {sum(c >= 2048 for c in cells)} of them in the second font block")
+    if tight:
+        n = Counter(gs.slots[k].get("tight", "") for k in order
+                    if k in gs.slots and gs.slots[k]["tier"] not in WIDE_TIERS)
+        print(f"  tight: {n['lr']} glyphs join on both sides, {n['l']} on the left only, {n['r']} on the right "
+              f"only, {n['']} on neither (they keep the 1 px gap)")
+        wide = sum(1 for k in order if k in gs.slots and gs.slots[k]["tier"] in WIDE_TIERS and gs.slots[k].get("tight"))
+        if wide:
+            print(f"  tight: {wide} joining glyph(s) got a fixed-width cell (the proportional cells ran out, or "
+                  f"they are too wide for one): their joining stroke is drawn on to the cell's edge, so the "
+                  f"word stays joined with a longer join")
     for k in narrowed:
         print(f"note: {k} is wider than the cell at this --px; drawn at {gs.glyphs[k].narrowed:.0%} of its width "
               f"so none of it is cut off ({gs.slots[k]['tier']} code {gs.slots[k]['bytes']})")
@@ -1551,6 +2289,18 @@ def add_scan_args(p) -> None:
     p.add_argument("--script", help="ISO 15924 script tag: only words of this script are scanned (Arab, Deva, Geor, ...)")
     p.add_argument("--language", help="BCP-47 language for shaping (ar, hi, ka, ...)")
     p.add_argument("--rtl", action="store_true", help="the script is written right to left")
+    p.add_argument("--han", action="store_true",
+                   help="a Chinese or Japanese translation: draw Chinese characters, kana and full-width forms "
+                        "from --font as new glyphs (without it they are left alone as the disc's own Japanese, "
+                        "which the USA font cannot draw)")
+    p.add_argument("--mono", action="store_true",
+                   help="a full-width script (Chinese characters, kana, Hangul): every glyph is centred in a "
+                        "19 px cell and advances 19, whatever tier it lands in, as the Japanese game draws them")
+    p.add_argument("--unlock", choices=tuple(fontmod.UNLOCK_MODES), default="none",
+                   help="allocate for an executable with the large-alphabet patch (font.UNLOCK_SITES): kanji = "
+                        "the kanji rows B0A1-BAF4, 1,024 more cells; kanji2 = the font's second block too, "
+                        "3,008 more. The patch itself is written by the translation editor's build, "
+                        "or by hand, last, with: python txbuild.py unlock --iso COPY --out OUT --mode MODE")
     p.add_argument("--cells", help="PNG sheet of hand-drawn 20x24 cells instead of --font")
     p.add_argument("--keys", help="text file, one key or character per cell of --cells")
     p.add_argument("--prefer", choices=(SINGLE, PAIR, FIXED), default=SINGLE,
@@ -1558,8 +2308,10 @@ def add_scan_args(p) -> None:
     p.add_argument("--keep", help="Latin-1 characters whose cells must stay as they are (e.g. 'éèàç')")
     p.add_argument("--reclaim", help="free these reserved lone bytes, hex, comma-separated (e.g. FC)")
     p.add_argument("--prop-only", action="store_true", help="refuse glyphs too wide for the proportional tiers")
-    p.add_argument("--tight", action="store_true", help="ink at left-1..right+1 so joining letters touch "
-                   "(the edge columns are read from code, not seen in the game)")
+    p.add_argument("--tight", action="store_true",
+                   help="joining letters touch: where the font joins two glyphs (a joining stroke or a "
+                        "headline), their ink runs to the drawn edge on that side; other sides keep the "
+                        "game's 1 px blank column (seen joined in PCSX2, 2026-11-27)")
     p.add_argument("--space-px", type=int, default=DEFAULT_SPACE_PX, help="space advance for the width report")
     p.add_argument("--font0", help="start from this font0.us (an earlier scan's), with --font1")
     p.add_argument("--font1", help="start from this font1.us (an earlier scan's), with --font0")
@@ -1691,6 +2443,40 @@ def self_test() -> int:
     check(e.string("\u05d0 \u00ab\u05d1\u00bb") == "\u00ab" + B + "\u00bb " + A,
           "the Arabic quotation marks \u00ab \u00bb are mirrored like brackets")
     check(e.string("\u05d0 \u00a35.") == ".\u00a35 " + A, "a currency sign travels with its number (UBA W5)")
+    # UAX #9 proper (2026-11-21, the pass of Xenosaga3PythonExtractor): levels, brackets, numbers
+    check(bidi_levels("abc \u0633\u0644\u0627\u0645 12", 0) == [0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2]
+          and bidi_levels("abc \u0633\u0644\u0627\u0645 12", 1) == [2, 2, 2, 1, 1, 1, 1, 1, 1, 2, 2],
+          "bidi_levels: left-to-right and right-to-left paragraph levels (EN after AL is AN)")
+    # ICU 78 ubidi_getLevels reference values (U+0628 beh, U+0651 shadda, U+200D ZWJ), as in the Episode III kit
+    icu = [("\u0628 (\u0628)\u0651 c", 0, [1, 1, 1, 1, 1, 0, 0, 0]),   # a mark after an N0 bracket stays neutral
+           ("\u0639\u2329\u0643\u232a\u3009", 0, [1, 1, 1, 1, 0]),      # resolved pair drops the U+3009 synonym
+           ("\u3008\u3009K\u232a9", 1, [1, 1, 2, 1, 2]),                # N0d pair keeps it: U+232A pairs with U+3008
+           ("a\u200d\u0628", 0, [0, 1, 1]), ("\u0628\u200d", 0, [1, 0])]   # a joiner takes the next level
+    bad = [(x, b, bidi_levels(list(x), b), w) for x, b, w in icu if bidi_levels(list(x), b) != w]
+    check(not bad and MIRROR["\u2329"] == "\u232a",
+          f"bidi_levels equals ICU 78 on angle-bracket synonyms, a mark after a bracket and joiners {bad}")
+    check(reorder([1, 1, 2, 2, 1]) == [4, 2, 3, 1, 0] and reorder([0, 0]) == [0, 1] and reorder([]) == [],
+          "reorder: rule L2 on a line's levels")
+    nb = e.string("\u05d0 10, 20 \u05d1")
+    check(nb == B + " 20 ,10 " + A,
+          f"two numbers with a comma and a space between them are two runs: the later one stands on the left "
+          f"(N1; the run rule before 2026-11-21 kept '10, 20' as one forward run) ({nb!r})")
+    check(e.string("x(y\u05d1)z") == "z(" + B + "y)x",
+          "a bracket pair holding a right-to-left letter takes the paragraph's direction, both brackets (N0)")
+    check(e.string("\u05d0 (KOS-MOS) \u05d1") == B + " (KOS-MOS) " + A and e.string("\u05d0 50% \u05d1") == B + " 50% " + A,
+          "brackets around a Latin name stay around it; a percent sign stays after its number")
+    ewb = enc(widths={"bank": 60})
+    wb = ewb.string("(\u05d4\u05d5\u05d4\u05d5\u05d4\u05d5 ab) cd")
+    check(wb == V + H + V + H + V + H + ")\\ncd (ab",
+          f"a bracket pair split by the wrap is resolved on the paragraph, then each line is reordered ({wb!r})")
+    ar = Encoder([{"cells": "x", "keys": "y", "script": "Arab", "rtl": True, "prefer": SINGLE}], gs, adr, f.metrics,
+                 shapers=[SimpleShaper()])
+    check(ar._runs(list("\u0627\u0628\u0651\u0661\u0662\u060c\u0628")) ==
+          [((0, "R"), "\u0627\u0628\u0651"), ((0, "D"), "\u0661\u0662"), ((0, "N"), "\u060c"), ((0, "R"), "\u0628")],
+          "a shaped run never straddles two levels: letters (with their marks), Arabic-Indic digits and a neutral "
+          "are separate runs")
+    check(e.string("\u05d0 $col808080;(\u05d1) 3") == "$col808080;3 (" + B + ") " + A,
+          "state codes still travel with their words under the new ordering")
     et = enc()
     et.string("\u05d0 \u00ab\u05d1\u00bb \u00e9 \u00a3", "bank", "w")
     et.string("Plain caf\u00e9 line, no target script", "bank", "w2")
@@ -1897,6 +2683,192 @@ def self_test() -> int:
         check(len(lamalef) == 1, f"SFArabic: lam-alef is one ligature glyph ({lamalef})")
     else:
         print("not run: font not found (/System/Library/Fonts/SFArabic.ttf)")
+    # --tight: which sides join, from the font's own layout (HBShaper.joins)
+    ss = SimpleShaper(tight=True)
+    sk = ss.keys("\u0628\u0628\u0627", True)[::-1]       # logical: initial beh, medial beh, final alef
+    ss.keys("\u062f\u0648", True)
+    sj = [ss.joins.get(k, 0) for k in sk]
+    check(sj == [LEFT, LEFT | RIGHT, RIGHT] and ss.joins.get("u:\ufea9") == 0 and ss.joins.get("u:\ufeed") == 0
+          and len(sk) == 3,
+          f"cells: initial joins on its left, medial on both, final on its right; isolated dal and waw on neither {sj}")
+    arial = Path("/System/Library/Fonts/Supplemental/Arial.ttf")
+    if arial.exists():
+        ra = TTFRenderer(arial)
+        # a vowel mark over a letter does not change where the letters under it join
+        # (a mark is compared at the height the font draws it at)
+        hm = HBShaper(ra, "Arab", "ar", tight=True)
+        plain_sides = [hm.joins.get(k, 0) for k in hm.keys("\u0628\u0628\u0628", True)]          # ببب
+        hm2 = HBShaper(ra, "Arab", "ar", tight=True)
+        marked = hm2.keys("\u0628\u064e\u0628\u0651\u0628", True)                              # بَبّب
+        marked_sides = [hm2.joins.get(k, 0) for k in marked]
+        check(len(plain_sides) == 3 and plain_sides[1] == LEFT | RIGHT
+              and sorted(marked_sides, reverse=True)[:1] == [LEFT | RIGHT]
+              and sum(1 for v in marked_sides if v) >= 3,
+              f"Arial: three beh join as before with a fatha and a shadda over them ({plain_sides} / {marked_sides})")
+        ha = HBShaper(ra, "Arab", "ar", tight=True)
+        side = {}
+        for w in ("\u0645\u0631\u062d\u0628\u0627", "\u0628\u0643\u0645\u060c", "\u0648\u0631\u062f",
+                  "\u062f\u0627\u0631", "\u0625\u0646\u0647\u0627\u0621"):   # مرحبا بكم، ورد دار إنهاء
+            for k in ha.keys(w, True):
+                side[ra.gid_name(int(k.split(":")[2]))] = ha.joins.get(k, 0)
+        # Arial draws final reh with the isolated glyph (uni0631): it joins on its right in مرحبا,
+        # and its right neighbour in ورد (waw, which joins nothing) keeps its own blank column
+        # With the partner-letter probing a glyph gets every side its forms can join on: Arial
+        # draws final dal, reh and waw with the isolated glyph (they join on their right), and
+        # medial beh, meem and hah with the initial one (both sides). In ورد the right neighbour
+        # of reh is waw's left side, which joins nothing: its blank column keeps the two apart
+        want = {"uni0645.init": LEFT | RIGHT, "uni0631": RIGHT, "uni062D.init": LEFT | RIGHT,
+                "uni0628.init": LEFT | RIGHT, "uni0627.fina": RIGHT, "uni060C": 0, "uni0645": RIGHT,
+                "uni0648": RIGHT, "uni062F": RIGHT, "uni0627": 0, "uni0625": 0, "uni0621": 0}
+        diff = {n: (side.get(n), v) for n, v in want.items() if side.get(n) != v}
+        check(not diff, f"Arial: a glyph joins on the sides its forms join on; alef, hamza and the comma on "
+                        f"neither, dal, reh and waw on their right only ({diff or 'all as expected'})")
+        lone = {}
+        for w in ("\u0648\u0631\u062f", "\u062f\u0627\u0631", "\u0628", "\u0645\u0631\u062d\u0628\u0627"):
+            one = HBShaper(ra, "Arab", "ar", tight=True)        # ورد دار ب مرحبا, each scanned alone
+            lone.update({k: (one.joins.get(k, 0), ha.joins.get(k, 0)) for k in one.keys(w, True)})
+        check(lone and all(a == b for a, b in lone.values()),
+              f"the sides of a glyph are the same whether one word or a whole project is scanned "
+              f"({len(lone)} glyphs): a preview of one line spaces it as the build does")
+    else:
+        print("not run: font not found (/System/Library/Fonts/Supplemental/Arial.ttf)")
+    # every right-to-left script txtarget names (--script X --rtl) owns its letters here;
+    # N'Ko, Adlam, ... used to belong to no script, so a --script Nkoo scan placed nothing
+    probe = {"Nkoo": "\u07ca\u07d2\u07de\u07f2\u07c1", "Adlm": "\U0001e900\U0001e922",
+             "Rohg": "\U00010d00", "Mand": "\u0840", "Samr": "\u0800", "Syrc": "\u0710\u0860"}
+    bad = {sc: [c for c in t if script_of(c) != sc] for sc, t in probe.items()}
+    check(not any(bad.values()) and set(probe) <= RTL_SCRIPTS,
+          f"N'Ko, Adlam, Hanifi Rohingya, Mandaic, Samaritan letters belong to their scripts ({bad})")
+    nko = Path("/System/Library/Fonts/Supplemental/NotoSansNKo-Regular.ttf")
+    if nko.exists():
+        r5 = TTFRenderer(nko)
+        ncfg = [{"ttf": str(nko), "script": "Nkoo", "rtl": True, "prefer": SINGLE}]
+        hn = HBShaper(r5, "Nkoo", "nqo")
+        word = "\u07de\u07de\u07de"                         # ߞߞߞ: initial, medial, final ka
+        jk = hn.keys(word, True)
+        check(len(jk) == 3 and len(set(jk)) == 3,
+              f"Noto Sans NKo: 'ߞߞߞ' shapes to three different cells (final, medial, initial: N'Ko joins) ({jk})")
+        ng = GlyphSet("nko")
+        ng.bind(adr)
+        en = Encoder(ncfg, ng, adr, f.metrics, collect=True, shapers=[hn])
+        line = "\u07d2\u07de\u07cf \u07de\u07ca\u07f2"        # ߒߞߏ ߞߊ߲
+        en.string(line)
+        nkeys = [k for k, _ in en.counts.most_common()]
+        for k in nkeys:
+            ng.add(hn.glyph(k))
+        ng.allocate(Tiers(adr), nkeys)
+        nf = blank_font()
+        ng.apply(nf)
+        en2 = Encoder(ncfg, ng, adr, nf.metrics, shapers=[hn])
+        out = en2.string(line)
+        words = out.split(" ")
+        w1 = "".join(f"\u27e6{b:02X}\u27e7" for k in hn.keys("\u07de\u07ca\u07f2", True)
+                     for b in ng.code_bytes(k))
+        check(nkeys and not en.unknown and not en2.unknown and not en2.missing and len(words) == 2
+              and words[0] == w1 and ng.verify(nf, adr) == [],
+              f"N'Ko line encoded right to left with --script Nkoo: second word drawn first ({out!r})")
+        hnt = HBShaper(r5, "Nkoo", "nqo", tight=True)
+        kk = hnt.keys(word, True)
+        check([hnt.joins.get(k, 0) for k in kk] == [RIGHT, LEFT | RIGHT, LEFT],
+              f"Noto Sans NKo: 'ߞߞߞ' joins final|right, medial|both, initial|left "
+              f"({[hnt.joins.get(k, 0) for k in kk]})")
+    else:
+        print("not run: font not found (/System/Library/Fonts/Supplemental/NotoSansNKo-Regular.ttf)")
+    # --- room for large alphabets: the encoder for an executable with the kanji rows opened
+    from glyphs import KANJI, WIDE_TIERS as _WIDE
+    ak = adr.unlocked("kanji2")
+    gk = GlyphSet("unlocked")
+    gk.bind(ak)
+    hang = [chr(0xAC00 + i) for i in range(254)]
+    for ch in hang:
+        gk.add(Glyph(f"u:{ch}", box(2, 16, 3, 19)))
+    gk.allocate(Tiers(ak), [f"u:{c}" for c in hang], mono=True)
+    fk = blank_font()
+    for c in range(0, 384):
+        fk.set_metrics(c, 3, 8)
+    fk.set_metrics(0, 0, 19)
+    gk.apply(fk)
+    kcfg = [{"cells": "x", "keys": "y", "script": None, "rtl": False, "prefer": SINGLE, "mono": True}]
+    ek = Encoder(kcfg, gk, ak, fk.metrics, shapers=[SimpleShaper()])
+
+    def kc(ch):
+        return "".join(f"⟦{b:02X}⟧" for b in gk.code_bytes(f"u:{ch}"))
+    P0, K0, K3 = hang[0], hang[249], hang[252]            # a pair cell, cells 1024 (B0A1) and 1027 (B0A4)
+    check(gk.slots[f"u:{K0}"]["tier"] == KANJI and gk.code_bytes(f"u:{K0}") == b"\xb0\xa1"
+          and gk.code_bytes(f"u:{K3}") == b"\xb0\xa4" and all(len(gk.code_bytes(k)) == 2 for k in gk.slots),
+          "unlocked glyphset: 254 glyphs, every code two bytes, the 250th in the first kanji-row cell (B0A1)")
+    check(recode_leads("É⟦B0⟧⟦A1⟧ Él ±5°C ¿É? é⟦B0⟧⟦A1⟧") == "⟦A5⟧⟦CA⟧⟦B0⟧⟦A1⟧ Él ±5°C ⟦A5⟧⟦C0⟧É? é⟦B0⟧⟦A1⟧",
+          "recode_leads: ¥ and °-Ï become A5 codes only in front of a byte A1-FE; every other byte stays")
+    out = ek.string(f"{P0} É{K0} é{K0} caf\u00e9. {K0}\u00e9", "menu")
+    check(out == f"{kc(P0)} ⟦A5⟧⟦CA⟧{kc(K0)} ⟦A5⟧⟦EA⟧{kc(K0)} caf\u00e9. {kc(K0)}⟦A5⟧⟦EA⟧" and not ek.errors,
+          f"unlocked menu string: a typed letter in front of a two-byte code or at the line's end is written "
+          f"A5 xx, é before a full stop stays typed ({out!r})")
+    out = ek.string(f"{P0} É{K0} é{K0} caf\u00e9. {K0}\u00e9")
+    check(out == f"{kc(P0)} ⟦A5⟧⟦CA⟧{kc(K0)} \u00e9{kc(K0)} caf\u00e9. {kc(K0)}\u00e9" and not ek.errors,
+          f"unlocked line of dialogue: only the letter the new gate would pair (É in front of a code) is "
+          f"written A5 xx; é stays one byte, also at the line's end ({out!r})")
+    out = ek.string(f"\u00a1\u00fc {K0} slot \u00a3\u00b0. PlayStation⟦A4⟧⟦A5⟧2 {K0}\u00a1\u00fc")
+    check(out == f"\u00a1\u00fc {kc(K0)} slot \u00a3\u00b0. PlayStation⟦A4⟧⟦A5⟧2 {kc(K0)}\u00a1\u00fc" and not ek.errors,
+          "unlocked line: the retail byte patterns A1 FC, A3 B0 and A4 A5 are written as on the retail disc")
+    out = ek.string(f"{K3}\u00e9! \u00e9\\n{K0}", "menu")
+    check(out == f"{kc(K3)}⟦E9⟧! ⟦A5⟧⟦EA⟧\\n{kc(K0)}" and not ek.errors,
+          f"unlocked line: é after B0A4 is written ⟦E9⟧ (the retail gate, which text-import checks typed letters "
+          f"with, would pair A4 with it); é before a \\n break is A5EA ({out!r})")
+    plain = ek.string("Caf\u00e9 \u00bf\u00c9l? \u00a5\u00c9", "menu")
+    check(plain == "Caf\u00e9 ⟦A5⟧⟦C0⟧\u00c9l? ⟦A5⟧⟦A6⟧⟦A5⟧⟦CA⟧" and ek.string("Plain $zoom13;text.") == "Plain $zoom13;text.",
+          f"unlocked, a line without the new script: only the letters the new gate would pair are re-coded ({plain!r})")
+    check(e.string("Caf\u00e9 \u00bf\u00c9l? \u00a5\u00c9") == "Caf\u00e9 \u00bf\u00c9l? \u00a5\u00c9",
+          "the same line for the retail executable comes back unchanged")
+    f8 = blank_font()
+    for c in range(0, 384):
+        f8.set_metrics(c, 3, 8)
+    g8 = GlyphSet("empty")
+    g8.bind(ak)
+    e8 = Encoder(kcfg, g8, ak, f8.metrics, shapers=[SimpleShaper()])
+    check(e8.lit_width("\u00c9\u00bb") == 2 * 8 and e8.lit_width("\u00c9") == 8
+          and ak.measurer(f8.metrics, han=True, prop=True).width(b"\xc9\xbb") == 19,
+          "unlocked: É» is measured as two letters (A5CA, BB), not as the kanji pair C9BB its plain bytes would be")
+
+    def msgline_ok(text):
+        # the menu's message line: every byte from 0x80 up takes the next byte with it
+        data, i = _US.from_text(text), 0
+        while i < len(data):
+            if data[i] < 0x80:
+                i += 1
+                continue
+            g = ak.glyph(data + b"\x00", i)
+            if g.length != 2 and i + 1 < len(data) and data[i + 1] >= 0x80:
+                return False
+            if g.length != 2 and i + 1 == len(data):
+                return False
+            i += 2
+        return True
+    samples = (f"{P0}{K0}{hang[5]} \u00e9{K0}", f"\u00c0\u00c9\u00cf{K0}", f"{K0}\u00e9", f"caf\u00e9")
+    lines = [ek.string(t, "menu") for t in samples]
+    check(all(msgline_ok(t) for t in lines) and not msgline_ok("\u00e9" + kc(K0)) and not msgline_ok("caf\u00e9"),
+          "unlocked menu strings stay in step with the menu's message line (every high byte takes the next "
+          "byte); a lone é in front of a code, or at the end, would not")
+    check(ek.string("\u00cd\u00bd\u00c8\u00f7\u00a3\u00b1", "battle") == "\u00cd\u00bd\u00c8\u00f7\u00a3\u00b1"
+          and ek.string("\u00cd\u00bd\u00c8\u00f7\u00a3\u00b1") == "\u00cd\u00bd\u00c8\u00f7\u00a3\u00b1" and not ek.errors,
+          "unlocked: a developer line of the disc (EUC-JP shown as Latin-1, never seen by a player) is written "
+          "back as it is, not recoded into something longer than its place")
+    check(ek.string("caf\u00e9", "battle") == "caf\u00e9" and ek.string("caf\u00e9", "exe") == "caf\u00e9"
+          and ek.string("caf\u00e9", "bank") == "caf\u00e9" and ek.string("caf\u00e9", "menu") != "caf\u00e9"
+          and not ek.errors,
+          "unlocked: outside a menu string a typed é at the end of a line stays one byte, as in a build "
+          "without the unlock (a byte-limited row does not grow)")
+    gb = GlyphSet("lead")
+    gb.bind(ak)
+    gb.add(Glyph("u:\uac00", box(2, 16, 3, 19)))
+    gb.slots["u:\uac00"] = {"tier": KANJI, "cell": ak.cell(0xBD, 0xA1), "bytes": "BDA1", "left": 0, "right": 19}
+    eb = Encoder(kcfg, gb, ak, fk.metrics, shapers=[SimpleShaper()])
+    out = eb.string("\u00a1\uac00")
+    check(out == "⟦A5⟧⟦A2⟧⟦BD⟧⟦A1⟧" and not eb.errors,
+          "unlocked: ¡ in front of a code that starts BD (A1BD is a retail pair) is written A5A2")
+    check(render_line(ak, fk, _US.from_text(ek.string(f"{P0}{K0}"))) ==
+          render_line(ak, fk, _US.from_text(kc(K0) + kc(P0))),
+          "mono: a pair-cell glyph and a kanji-cell glyph draw the same picture in either order (same boxes here)")
+
     koh = Path("/System/Library/Fonts/Kohinoor.ttc")
     if koh.exists():
         r4 = TTFRenderer(koh, face_index=0)
@@ -1905,6 +2877,21 @@ def self_test() -> int:
         k2 = hk.keys("\u0939\u093f", False)                    # हि: a vowel sign drawn before its consonant
         check(len(k) == 1, f"Kohinoor: the conjunct क्ष is one key ({k})")
         check(len(k2) == 1 and k2[0].startswith("c:"), f"Kohinoor: हि (ha + i-matra, one cluster under 18 px) is one cell key ({k2})")
+        hkt = HBShaper(r4, "Deva", "hi", tight=True)
+        dk = hkt.keys("\u0928\u092e\u0938\u094d\u0924\u0947", False)   # नमस्ते: the headline runs through
+        check([hkt.joins.get(k, 0) for k in dk] == [LEFT | RIGHT] * 3,
+              f"Kohinoor: नमस्ते's headline joins its cells on both sides (a first letter is not first in "
+              f"every word) ({[hkt.joins.get(k, 0) for k in dk]})")
+        # the editor scans Hindi with no script tag (txtarget names one for right-to-left
+        # languages only): the partner letter then comes from the cluster's own script
+        sides = []
+        for w in ("\u0928\u092e\u0915", "\u0915\u0928"):                     # नमक, कन: na first, na last
+            hn = HBShaper(r4, None, "hi", tight=True)
+            sides.append(hn.joins.get(next(k for k in hn.keys(w, False) if k in hn.keys("\u0928", False)), 0))
+        check(sides == [LEFT | RIGHT] * 2 and _join_partner(None, "\u1820") == JOIN_PARTNER["Mong"]
+              and _join_partner(None, "\u0431") is None and _join_partner("Arab", "x") == JOIN_PARTNER["Arab"],
+              f"Kohinoor with no script tag: \u0928 joins on both sides whether a word starts or ends with it ({sides}); "
+              f"Mongolian is told by its range, Cyrillic has no partner")
     else:
         print("not run: font not found (/System/Library/Fonts/Kohinoor.ttc)")
     print("self-test", "passed" if ok else "FAILED")

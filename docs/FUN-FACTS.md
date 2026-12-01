@@ -3,7 +3,9 @@
 Things learned while taking the discs apart. Almost all of them come from
 the retail discs and can be checked with this kit: USA SLUS-20892 /
 SLUS-21133, plus the Japanese SLPS-25368 / 25369 and the 2004 demo on
-*Xenosaga Freaks* where noted. Each fact names where to look. The few
+*Xenosaga Freaks* where noted. Each fact names where to look. When a fact
+says "the executable", it means the game's main program file on the disc
+(`SLUS_208.92` on the USA Disc 1). The few
 facts from outside the disc are linked to their source. The longer write-ups
 are in [FINDS.md](FINDS.md) (leftovers) and [HISTORY.md](HISTORY.md)
 (timeline).
@@ -53,7 +55,7 @@ are in [FINDS.md](FINDS.md) (leftovers) and [HISTORY.md](HISTORY.md)
 * **The USA discs were mastered on December 10, 2004:** Disc 1's file system
   was written at 12:57 and Disc 2's at 13:45, about two months before the
   [February 15, 2005](https://en.wikipedia.org/wiki/List_of_Xenosaga_media)
-  release (ISO 9660 volume descriptors).
+  release (ISO 9660 volume descriptors, the disc's file-system header).
 * **Both discs run the same program.** `SLUS_208.92` (Disc 1) and
   `SLUS_211.33` (Disc 2) are byte-identical, and so are the three bigfile
   tables `XENOSAGA.00`-`.02`. The same goes for the two Japanese discs.

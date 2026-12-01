@@ -1,5 +1,89 @@
 # Motion: `.xap` body clips and `.fap` face clips
 
+This page is about the game's animations: the motion clips that make the
+characters walk, fight and talk. It explains what the kit can export, how to
+play the clips in Blender, and, further down, exactly how the files work.
+
+## In short
+
+* The game keeps each character's body animations in a **`.xap`** file, and
+  all the facial animations in one **`.fap`** file (`motion\face_all.fap`).
+* Each file holds numbered slots. A slot is one clip, such as a walk or an
+  attack. The game's own names for the slots are not known, so the kit names
+  them by file and number: `motion/shion00#01`.
+* When the kit writes a model as a `.glb` (a 3D model file that Blender
+  opens), it adds the clips of the motion files with the same name. Each clip
+  becomes one Blender action.
+* The clips play at 30 frames per second.
+* Hair, coats and skirts do not swing. The game simulates them while it runs
+  and the kit does not.
+
+## Step by step
+
+1. **In the app:** open **Export one 3D model for Blender**, pick your disc
+   image and a model path such as `model\char\pc\shion00.pxy`, and run it.
+   Tick **Face animations** to add the face clips. Or use **Convert to files you
+   can open**, which writes every model with its same-named motion.
+2. In Blender, follow these steps.
+
+Set the scene to 30 fps before importing (Output Properties ▸ Frame Rate),
+then File ▸ Import ▸ glTF 2.0. Each clip is an action on the armature: in the
+Dope Sheet switch to the Action Editor and pick one (`motion/shion00#01`).
+A face clip keys only the six face joints: push the body action to the NLA
+(Push Down) and add the face action on a strip above it. Bones are `t00`..
+`tNN`; `t01` is the moving root.
+
+**From a terminal:**
+
+```sh
+python cli.py model --iso "Disc 1.iso" --path 'model\char\pc\shion00.pxy' --out shion00.glb
+```
+
+This writes Shion with every motion file named `shion00`. To pick clips by
+hand, add `--motion` once per file, with the slots after `#`, and `--face`
+for the face clips:
+
+```sh
+python cli.py model --iso "Disc 1.iso" --path 'model\char\pc\shion00.pxy' --out shion00.glb \
+       --motion 'motion\shion00.xap#0,1,2' --motion 'yamamoto\mot\shio00.xap#0,1' --face
+```
+
+`--matched-only` leaves out clips that may belong to another model (see
+"Clips whose run counts differ" below).
+
+## How it works, in plain words
+
+* **Which clips go with which model.** The kit pairs a model with motion
+  files of the same name, in `motion\` (field) and `yamamoto\mot\`
+  (battle). Many motion files have other names (the cutscene clips, or
+  `kosm00` for `kosmos00`). How the game ties those to a model is not traced
+  yet, so the kit leaves them out unless you name them with `--motion`.
+* **A clip that does not quite fit.** Some clips have a different number of
+  bones from the skeleton they sit next to. Some of those were plainly made
+  for another character; others fit fine. The kit cannot tell for sure, so
+  it writes them with the counts in the name (`motion/gno010#03 [counts
+  A30/55]`) and tells you. Nothing is dropped silently.
+* **How a clip moves a bone.** Each clip stores, for each bone, curves for
+  position, rotation and size over time. Anything a clip does not store stays
+  at the skeleton's rest pose. The kit reproduces the game's own maths for
+  this, and checks the result to within a millionth of the body's height.
+
+## Good to know / Limits
+
+* Not reproduced: the hair, coat and skirt simulation, a hide/show list some
+  clips carry (it hides nothing on this disc anyway), and one speed factor on
+  the moving root.
+* Not checked in the running game: how fast the game really plays a clip.
+  The curves are 30 keys per second and the export uses 30 fps.
+* Which clips the game plays on which skeleton is not known, so a clip whose
+  name matches a model is not proof that it belongs to it.
+* The full lists are under [Not reproduced](#not-reproduced) and
+  [Unverified](#unverified).
+
+## Technical details
+
+### Sources and evidence
+
 What the kit knows about Episode II's motion files, how each fact was
 established, how the exporter turns them into glTF animations, and what is
 still open. Code: `xap.py` (decoder, engine pose, glTF tracks), the animation
@@ -14,7 +98,7 @@ Evidence, as in [MODELS.md](MODELS.md):
 * **number**: a sweep over the disc's files (`python xap.py --sweep DUMP`);
 * **image**: contact sheets and Blender renders of three characters.
 
-## Reproducing
+### Reproducing
 
 ```sh
 python xap.py --self-test
@@ -27,7 +111,7 @@ python cli.py model --iso "Disc 1.iso" --path 'model\char\pc\shion00.pxy' --out 
        --motion 'motion\shion00.xap#0,1,2' --motion 'yamamoto\mot\shio00.xap#0,1' --face
 ```
 
-## Container
+### Container
 
 `"XAP "` (body) or `"FAP "` (face), f32 1.2, u32 n at +8, then n u32 clip
 offsets at +0xC. The first offset is 12 + 4n; offsets ascend and are
@@ -41,7 +125,7 @@ start <= end (code). On the disc those are 16-byte stubs `"XAC "`, 1.4,
 Disc: 549 `.xap` and one `.fap` (`motion\face_all.fap`); 8,587 slots, 4,340
 real clips, 4,247 stubs (number).
 
-## Clip header
+### Clip header
 
 `"XAC "` (body) or `"FAC "` (face), f32 version at +4, f32 start frame at +8,
 f32 end frame at +0xC (code: `FUN_00292030`; `FUN_002924a0` advances
@@ -77,7 +161,7 @@ to three bytes of padding before a 4-aligned clip end, which never occurs).
 Earlier research called the tail of 31 clips "trailing bytes"; those are the
 visibility lists.
 
-## Which block drives which transform
+### Which block drives which transform
 
 The transform index is the position in A, B, C, D, E, F order, as in
 `xhr.py`. Block i of a stream drives transform (run base + i), but only for
@@ -90,7 +174,7 @@ block k drives transform k. Example: `motion\jr00.xap` has clips with B 6/7
 and E 21/18 blocks while `jr00.xhr` has B 6 and E 16; the engine takes the
 first 6 and the first 16, and so does the exporter.
 
-## Blocks and channels
+### Blocks and channels
 
 u16 mask, u16 flags, then (run E, version 1.3 and later) one f32 that the
 engine copies to the record's +0x2C (`FUN_00294338`; meaning unknown; values
@@ -108,7 +192,7 @@ record's parent-scale compensation bit (code: `FUN_002939e8`,
 record +0x44 |= 2; `FUN_00294338` for run E); the other flag bits are not
 read. No mask on the disc has bits above 8 (number; the parser refuses them).
 
-## Local and world matrices
+### Local and world matrices
 
 Row vectors, as `xhr.py` (code: the matrix calls in `FUN_0028f1e0`):
 
@@ -139,7 +223,7 @@ used), and the scale only when the rest S is not (1, 1, 1) (then the animated
 S). The rotation limits are clamped after the matrix is built, so they change
 nothing.
 
-## Keys
+### Keys
 
 Code: `FUN_002935e8`; value `FUN_00293560`, out-angle `FUN_00293420`,
 in-angle `FUN_002934c0`. Each key starts with a u16 header (low 12 bits
@@ -169,7 +253,7 @@ in `FUN_00295610`). Negative frames (202 on the disc) and non-ascending pairs
 A cubic segment into a type-1 key would assert in the engine (the angle
 accessors have no type-1 case); the sweep finds none.
 
-## Visibility list
+### Visibility list
 
 Version 1.4 body clips only (`FUN_00290ec0`, `FUN_00295188`): count at +0x20,
 offset at +0x40; per entry an i32 n, then n pairs (f32 frame, f32 value).
@@ -192,7 +276,7 @@ checked (`uma002` 16 and 16, `uma005` 20 and 20, `uma011` 20 and 20, `uso002`
 The exporter stores the lists and the per-frame bits in the animation's
 extras and hides nothing.
 
-## From clip to glTF
+### From clip to glTF
 
 `xap.add_to_glb` takes the `.glb` that `pxy.to_glb` wrote with the skeleton
 (nodes `t00`..`tNN` under a node named `skeleton`; refused when the mesh was
@@ -246,7 +330,7 @@ exactly, the Khronos glTF validator reports no error, warning or info, and
 Blender 5.4 imports every action with the clip's frame range and a bone for
 every transform.
 
-## Pairing a model with its motion
+### Pairing a model with its motion
 
 `model` without `--motion` and `browse` add every `<dir>\<stem>.xap` on the
 disc whose stem is the model's: `motion\` (field) and `yamamoto\mot\`
@@ -262,7 +346,7 @@ any of them by path, on the user's judgement. Face clips are added only on
 request (`--face`, or `--motion 'motion\face_all.fap#0'`), since all 19 fit
 every skeleton with six run-D joints.
 
-### Clips whose run counts differ
+#### Clips whose run counts differ
 
 A matching name does not make a clip fit. How the reader applies a clip is
 read from the executable (block i of a run drives transform run base + i
@@ -292,7 +376,7 @@ silently and nothing is passed off as known:
   `motion` column (`#03 A30/55`) and counts them in `motion_counts_differ`.
 * `model --matched-only` leaves them out and prints what it left out.
 
-## Sweep numbers (USA Disc 1 dump, chains 0-2)
+### Sweep numbers (USA Disc 1 dump, chains 0-2)
 
     files 550 (549 .xap, 1 .fap); slots 8,587; stubs 4,247
     clips 4,340, all decoded: XAC 1.4 4,290, XAC 1.3 27, XAC 1.2 4, FAC 1.4 19
@@ -324,7 +408,7 @@ equals the `.xhr` rest translation within 1e-3 in 52,368 of 57,351 channels
 differ it is 315 of 596 (0.529). The field clips of the party key only rotations plus the roots'
 T/R/S, so this check comes from the battle and cutscene files.
 
-## Not reproduced
+### Not reproduced
 
 * **Chain simulation.** Hair, coats and skirts in run E are simulated after
   the pose (`FUN_00297da0`); the exporter writes their keyed or rest values
@@ -336,7 +420,7 @@ T/R/S, so this check comes from the battle and cutscene files.
   fps; how fast the game advances a clip (speed x global tick) is unverified.
   A PINE watch of act+0x18 while a clip plays would settle it.
 
-## Unverified
+### Unverified
 
 * What a visibility index means (lead above: the `.pxy` node index).
 * What the run-E f32 means.
@@ -352,12 +436,3 @@ T/R/S, so this check comes from the battle and cutscene files.
   no reader touches them.
 * A lead only: the Episode III executable carries the same `XAP`/`XAC`
   strings; whether this reader decodes its files is untested.
-
-## In Blender
-
-Set the scene to 30 fps before importing (Output Properties ▸ Frame Rate),
-then File ▸ Import ▸ glTF 2.0. Each clip is an action on the armature: in the
-Dope Sheet switch to the Action Editor and pick one (`motion/shion00#01`).
-A face clip keys only the six face joints: push the body action to the NLA
-(Push Down) and add the face action on a strip above it. Bones are `t00`..
-`tNN`; `t01` is the moving root.

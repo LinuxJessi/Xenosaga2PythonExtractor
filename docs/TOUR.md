@@ -1,13 +1,29 @@
 # A tour of the Xenosaga Episode II extractor
 
-This is the short, look-at-it version. Every section shows one thing the kit
-does, the command that does it, and what comes out, using real output from the
-USA discs. The reference pages ([FORMATS](FORMATS.md), [MODELS](MODELS.md),
-[MUSIC](MUSIC.md), [MODDING](MODDING.md), ...) say how each format works and how
-it was proven; this page only shows you the results.
+This page walks you through everything the kit can do, one thing at a time,
+with pictures and real output from the USA discs. Read it to see what you
+can get out of the game, and what you can change.
 
-The kit ships no game data. You need your own copy of the discs, and everything
-below was produced from them.
+## In short
+
+* The kit reads your own copy of the game discs and turns what is on them
+  into files your computer opens: 3D models for Blender, pictures, sounds,
+  music, movies, and all of the game's text.
+* It can also change the game: recolour or repaint a texture, rewrite a line
+  of text, or translate into an alphabet the game never had. It always writes
+  a new copy of the disc and never touches your original.
+* You can do all of it by clicking, in the kit's window
+  ([The window](#the-window)), or by typing commands. This page shows the
+  commands, because they say exactly what happens; every one of them is also
+  a card in the window.
+* The kit ships no game data. You need your own copy of the discs, and
+  everything below was produced from them.
+
+Each section shows one thing the kit does, the command that does it, and
+what comes out. The reference pages ([FORMATS](FORMATS.md),
+[MODELS](MODELS.md), [MUSIC](MUSIC.md), [MODDING](MODDING.md), ...) say how
+each format works and how it was proven; this page only shows you the
+results.
 
 **Contents:** [Setup](#setup) · [Models](#models) · [Animation](#animation) ·
 [Textures](#textures) · [Menus and images](#menus-and-images) · [Fonts](#fonts) ·
@@ -19,6 +35,10 @@ below was produced from them.
 
 ## Setup
 
+First the kit unpacks the discs, then it converts what it found. In the
+window these are the three "Start here" cards. A disc image is a copy of
+your game disc as one file (`.iso`).
+
 ```sh
 python -m pip install -r requirements.txt      # once: numpy, fontTools, uharfbuzz
 python cli.py dump    --iso "Disc 1.iso" --iso "Disc 2.iso" --out out/ --code
@@ -26,9 +46,11 @@ python cli.py verify  --out out/
 python cli.py browse  --out out/
 ```
 
-`dump` unpacks the discs into `out/dump/` and writes `out/manifest.csv`, one row
-per object on the disc. `browse` turns the dump into files your computer opens
-and writes the result to `out/browse/`.
+The first line installs the Python packages the kit needs (once). `dump`
+unpacks the discs into `out/dump/` and writes `out/manifest.csv`, one row
+per object on the disc. `verify` checks that nothing was lost. `browse` turns
+the dump into files your computer opens and writes the result to
+`out/browse/`.
 
 A row of `manifest.csv`:
 
@@ -61,9 +83,11 @@ Pick parts with `browse --kinds models,text,music` and so on; see
 
 ## Models
 
-Every model on the disc becomes a `.glb` that Blender opens directly:
-mesh, UVs, textures inside the file, vertex colours, skin weights and, for 562
-of them, an armature whose bones sit on the mesh.
+Every model on the disc becomes a `.glb`, a 3D model file that Blender and
+most 3D apps open directly. Inside it are the shape (mesh), the painted
+pictures wrapped around it (textures), and, for 562 of them, the skeleton
+that makes the model posable (armature), with its bones sitting on the
+mesh. UVs, vertex colours and skin weights come along too.
 
 ```sh
 python cli.py browse --out out/ --kinds models          # all of them, about a minute
@@ -107,6 +131,7 @@ Things to know before you open one:
 
 ## Animation
 
+The characters come with their own moves: walking, fighting, talking.
 The motion files (`.xap` for the body, `.fap` for the face) are decoded, and
 each clip becomes one glTF animation on the model's armature, at 30 keys per
 second. `browse` adds the clips of the same name to every model (142 of the
@@ -134,7 +159,8 @@ in the counts (`[counts A30/55]`). Details in [MOTION.md](MOTION.md).
 
 ## Textures
 
-Every texture page on the disc is a PNG, named the way the artists named it.
+Textures are the painted pictures wrapped around the models. Every texture
+page on the disc becomes a PNG, named the way the artists named it.
 
 ```
 textures_png/chain0/model/char/pc/kosmos00.txy/
@@ -146,8 +172,8 @@ textures_png/chain0/model/char/pc/kosmos00.txy/
 <img src="images/tour/textures_kosmos.png" alt="KOS-MOS hair, body, face, eye, arm and leg textures">
 
 *From the left: `hair_col`, `body`, `face`, `eye`, `ude` (arm) and `asi` (leg) of
-`kosmos00`, enlarged without smoothing. The textures are small and palette-based,
-which is why they look soft.*
+`kosmos00`, enlarged without smoothing. The textures are small and each uses a
+short list of colours (a palette), which is why they look soft.*
 
 Skybox faces and animated pages come out one file per bank, and 1,333 more
 textures come out of the pages embedded inside effect files
@@ -169,6 +195,10 @@ INSTALL, ...).*
 *`images/chain0/yajima/synopsis/01.jpg` ("The Story So Far") and `gameov1.jpg`.*
 
 ## Fonts
+
+The game draws its text from two font files. This writes them out as
+pictures of every letter, so you can look at them or draw new ones. In the
+window: **Export the fonts as pictures**.
 
 ```sh
 python cli.py font-extract --iso "Disc 1.iso" --out font/
@@ -197,7 +227,8 @@ right metric. `font0_bytes.csv` maps each byte to its cell.
 
 ## Dialogue
 
-There are three views of the same words, from raw to readable.
+All of the game's words come out as plain text. There are three views of
+the same words, from raw to readable.
 
 **1. Text banks, as the disc stores them.** `browse` and `text-export` write one
 file per bank, with `### NNNN` markers you keep when you edit. This is the start
@@ -270,7 +301,7 @@ So this is the Y-Data.
 
 ## Scripts
 
-Every scene and map script is a small program for the game's own script machine.
+This is for the curious. Every scene and map script is a small program for the game's own script machine.
 The kit disassembles all 465 of them, names every call into the game, and puts
 each spoken line next to the instruction that shows it.
 
@@ -299,7 +330,7 @@ L_062c:
 Each script starts with the list of natives it calls (`runtime.mapChange`,
 `runtime.getFlag`, `talk.smsg`, `camera.SetCamPos`, ...), which is a quick way to
 see what a scene does. `natives` collects them all with argument types and call
-counts. The machine is described in [SCRIPTS.md](SCRIPTS.md).
+counts. (A "native" is a function of the game itself that a script calls.) The machine is described in [SCRIPTS.md](SCRIPTS.md).
 
 ## Sound effects and music
 
@@ -334,6 +365,9 @@ the game.
 
 ## Movies
 
+The cutscenes come out as ordinary MP4 videos. This needs ffmpeg, a free
+video tool (the app bundles it).
+
 ```sh
 python cli.py browse --out out/ --kinds movies
 ```
@@ -341,7 +375,7 @@ python cli.py browse --out out/ --kinds movies
 `.sfd` cutscenes become MP4 at 512×448 with their stereo audio
 (`--movie-audio ac3` or `both` keeps the 5.1 track); the `.ipu` monitor clips
 are smaller (256×224, 128×112, 128×128, one 256×256). The `.adx` audio files
-become WAV. In my run 139 of the 140 movie files converted (50 cutscenes, 89
+become WAV. In a test run 139 of the 140 movie files converted (50 cutscenes, 89
 monitor clips); the MP4 of `iwase\avitest.ipu` came out empty. `s010100`, the
 opening, runs about eight and a half minutes.
 
@@ -374,9 +408,13 @@ section,offset,text
 ## Changing the game
 
 Everything above reads the discs. These commands write a changed copy of a disc.
-They never write over the original.
+They never write over the original. Test the copy in PCSX2, the PS2
+emulator. To make several changes, give one command's new disc to the next.
 
 ### Recolour a texture
+
+The quick way to change a colour everywhere it appears. In the window:
+**Recolour textures (quick)**.
 
 ```sh
 python cli.py recolor --iso "Disc 1.iso" --dry-run --preview prev/      # look first; writes only PNGs
@@ -395,6 +433,9 @@ The kit finds every copy of a texture by structure rather than by bytes, because
 the game stores KOS-MOS's hair in several files at different offsets.
 
 ### Paint textures and put them back
+
+Paint over any picture the kit exported and put it back. In the window:
+**Put edited pictures back**.
 
 ```sh
 cp -R out/browse edited/                                            # paint PNGs in the copy
@@ -421,6 +462,9 @@ unrelated object byte-identical); not yet booted in PCSX2. The rules are in
 [MODDING.md](MODDING.md#editing-textures-texture-import).*
 
 ### Edit the text
+
+Export the text, change it in any text editor, put it back. In the window:
+**Export the game text to edit**, then **Put edited text back**.
 
 ```sh
 python cli.py text-export --iso "Disc 1.iso" --out text/
@@ -458,14 +502,22 @@ and the other text commands refuse the image
 
 ### Replace any file
 
+Put a file of your own in place of any file on the disc. In the window:
+**Replace a file on the disc**.
+
 ```sh
 python cli.py patch --iso "Disc 1.iso" --out modded.iso --set 'chain0:cf\en\sc1010.sbl=new.sbl' [--grow]
 ```
 
+`--grow` lets the new file be bigger than the old one; the kit then moves it
+to the end of the disc ([MODDING.md](MODDING.md#any-file-patch)).
+
 ## Another alphabet
 
-The USA font has Latin letters only, so the kit draws a new script's glyphs
-into it. Translate the exported tree as you would type it, then:
+The USA font has Latin letters only, so the kit draws the letters of a new
+script (glyphs, letters as the game draws them) into it. The translation
+editor does all of this for you ([TRANSLATING.md](TRANSLATING.md)); the
+commands below are the same steps by hand. Translate the exported tree as you would type it, then:
 
 ```sh
 python cli.py lang-scan   --iso "Disc 1.iso" --text tr/ --font NotoNaskhArabic.ttf \
@@ -474,7 +526,8 @@ python cli.py lang-encode --text tr/ --glyphset fonts/glyphset.json --out tr-enc
 python cli.py lang-preview --glyphset fonts/glyphset.json --text "[Canaan]ما هذا الشيء؟" --out line.png
 ```
 
-`lang-scan` shapes every string with HarfBuzz, gives each glyph a free cell
+`lang-scan` shapes every string with HarfBuzz (the library that joins and
+orders letters the way a font intends), gives each glyph a free cell
 and draws it into both fonts; `lang-encode` writes the tree back with the
 glyphs as codes, right-to-left lines reordered and wrapped, every byte limit
 checked; `patch` (the two fonts) and `text-import` put it on a copy of each
@@ -500,6 +553,9 @@ reached. The whole procedure, the captures and what failed:
 [ALPHABETS.md](ALPHABETS.md).
 
 ## Text coverage
+
+Where does the game show text, and can the kit change it? This command
+counts every place, from your own discs.
 
 ```sh
 python cli.py text-coverage --iso "Disc 1.iso" --iso "Disc 2.iso" --verify
@@ -529,7 +585,7 @@ as no change on each disc. The full table is in
 
 Prefer clicking to typing? `python gui.py`, or double-click `launch.command` on a
 Mac (`launch.bat` on Windows, `launch.sh` on Linux). It opens a local page with
-one card per command, 22 in all, in sections by goal: **Start here** (1 Unpack
+one card per command (dump and extract share one), 27 in all, in sections by goal: **Start here** (1 Unpack
 the discs, 2 Check the unpacked files, 3 Convert to files you can open), then
 Look at one thing, Change pictures, Change text, Fonts and whole files,
 Translate into a new alphabet, and For developers. A closed card shows a plain
@@ -546,7 +602,7 @@ are built from the command line itself, so new commands appear on their own
 
 ## Reproducing the demos
 
-The demos on this page and on the front page are scripts in `tools/`, each
+This part is for people who want to repeat the demos exactly. The demos on this page and on the front page are scripts in `tools/`, each
 taking the disc images and output folders as arguments:
 
 ```sh

@@ -1,5 +1,23 @@
 # Xenosaga Episode II: disc formats
 
+This page is for people who want to write their own tools for the game, or
+check how the kit reads it. It describes, byte by byte, how each kind of file
+on the disc is laid out. You do not need it to use the kit: to look at the
+game's files start with [BROWSING.md](BROWSING.md), to change them see
+[MODDING.md](MODDING.md).
+
+**What's here:**
+
+* [The discs](#the-discs) and [the table of contents](#the-toc-xenosaga00-10-20)
+  that says where every file sits.
+* Pictures: [textures](#textures-txy-941--2-jpegs--4-placeholders),
+  [UI sheets](#ui-sheets-xtx-85), [the battle HUD sheet](#the-battle-hud-sheet-yamamotostatstatxtx)
+  and [fonts](#fonts-font0us-font1us-japan-and-the-demo-font0tex-font1tex).
+* Words and scripts: [dialogue banks](#dialogue-sbl-465) and
+  [scene scripts](#scripts-sb-465-cfscsb-and-modelmapbin).
+* [Sound](#sound-korg-vsf--prj--mid), [movies, voices and clips](#movies-voices-clips),
+  [models](#models-pxy-xhr) and [small side files](#small-side-files).
+
 Byte layouts for everything the kit reads, with how each was confirmed.
 "All N files" means the claim was checked on every object of that kind on
 the USA discs (Disc 1 SLUS_208.92, Disc 2 SLUS_211.33), 2026-11-05.
@@ -152,16 +170,68 @@ the dark margin right of the art. No door pictures ship on the USA disc.
 `yajima\titleobj.xtx` has no palette at all and is true colour (the title
 menu words: NEW GAME, CONTINUE, INSTALL, UNINSTALL, EXIT, THEATER).
 
-Open: the 11 multi-palette menu sheets (`yosikawa\battle01`, `bg01`,
+Open: ten multi-palette menu sheets (`yosikawa\battle01`, `bg01`,
 `ctrl01`, `font`, `g2_00`, `g2_01`, `g2_02`, `obj01`, `seg01`,
-`omiya\talk01`, `yamamoto\stat\stat`) still go through Episode I's ranking and
-come out grey or garbled. Episode I's 28-byte OVL descriptor tables do not exist in
+`omiya\talk01`) still go through Episode I's ranking and
+come out grey or garbled (`yamamoto\stat\stat` is solved, next section; in
+`browse` it still goes through the ranking too). Episode I's 28-byte OVL descriptor tables do not exist in
 this game (checked: OV01 names only `stat.xtx`, and its descriptor-shaped
 records are noise); the menu code names its sheets through a `char[24]` array
 at 0x3eae40, and the palette each sprite uses must be read from that code.
 
 Some `.txy` map textures look odd over a grey background but are right:
 `mil13_grass_col` is one flat colour with the grass drawn entirely in alpha.
+
+## The battle HUD sheet: `yamamoto\stat\stat.xtx`
+
+One 512x128 PSMCT32 upload (buffer width 8) that the battle overlay reads as a
+1024x256 PSMT8 texture. It holds finished pictures: four sets of digits, the
+battle words (`BOOST`, `-SELECT-`, `STOCK`, `ETHER`, `Break Block`, `Thunder`
+...), ten big and thirteen small portraits, gauges, buttons and icons, and in
+its bottom rows 25 palettes of 256 colours. It has no alphabet (Episode I's
+`stat.xtx` has a letter grid; this one does not).
+
+Which palette colours which sprite, read from the USA `OV01.OVL` (loaded at
+0xa7f000; `statsheet.py` carries the result as a table):
+
+* `FUN_00aa8290` uploads the sheet to GS page 0x3800.
+* `FUN_00aa82d8` is the only place OV01 builds TEX0 for it:
+  `TBP | CBP << 37 | 0x2000000629340000` (PSMT8, TBW 16, 1024x256, CT32 CSM1
+  palette), from a 16-byte record {u16 TBP, u16 CBP, 4 zero bytes, u64 ALPHA}.
+* 32 such records stand at 0xab68b8: ten for the big portraits
+  (`FUN_00aa8390`, by portrait number), ten for their second set
+  (`FUN_00aa83d0`), and twelve fixed ones with a setter each (`FUN_00aa8410`
+  to `FUN_00aa8570`).
+* A record's TBP is 0x3800, 0x3880 or 0x38c0, the same picture from page 0, 4
+  or 6: u/v then count from x = 0, 512 or 768 and run on into the next row of
+  128x64 pages. CBP minus 0x3800 is a block of the upload itself, read as a
+  16x16 CT32 tile of a 512-wide buffer.
+* Sprites are drawn by `FUN_00aa7f30` (x, y, w, h, u, v) and three variants,
+  always after one of the setters, with u/v as immediates or from five small
+  tables (digits 0xab6718, words 0xab6608, marks 0xab6548, command words
+  0xab6588, state cells 0xab6858). Listing every call gives 166 rectangles;
+  one function in that range, at 0xaa54f8 (the command menu), is missing from
+  the decompile and was read from its disassembly.
+
+Checks: rendered through that table the portraits have their skin and hair
+colours, `Thunder`/`Fire`/`Ice`/`Aura` are green/red/blue/yellow, the button
+cells have the four PlayStation colours, and no rectangle touches a palette
+tile. The sheet is byte-identical on the USA and Japan discs, the 32 records
+and the five tables are byte-identical in both overlays, and a word-by-word
+comparison of the drawing code (USA 0xaa3330-0xaa85a0) against Japan's shows
+only data addresses and one screen width differing. The demo's sheet and code
+differ and are not read.
+
+Open: about 4,500 non-empty pixels are in no rectangle (`R1 BOOST` at
+210,186; `R2`; `R3` with a second set of button marks at 512,156; an `IA`
+at 116,50; three small boxes). No call in OV01's HUD code draws them; whether
+other code does, or they are unused, is not known. Portrait numbers 10-12
+(`FUN_00aa8200`: the three generic kinds) index past the ten portrait records
+and their cells fall outside the portraits. Rectangle edges are taken as u..u+w
+exactly; the draw calls pass u+w+1 as the far corner, so a neighbouring column
+may be sampled at some scales (the panel background and `BACK` share one row).
+The same method should open the ten menu sheets above: find the TEX0 records
+their draw code uses. Nothing here has been seen in the running game.
 
 ## Fonts: `font0.us`, `font1.us` (Japan and the demo: `font0.tex`, `font1.tex`)
 

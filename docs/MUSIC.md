@@ -1,13 +1,33 @@
 # The music of Xenosaga Episode II: how it works, and what the disc told us
 
-Episode II streams its battle and boss music (`sound\adx\*.adx`) but plays
-its field and menu music live: 31 Standard MIDI files, each with a project
-(`.prj`) and a bank of samples (`.vsf`), played by a sound driver from KORG
-on the PS2's sound processor. The kit turns each song into the MIDI, a
-SoundFont 2 built from the song's own samples, and a WAV render. KORG's
-driver (`IOP\KORGIVAG.IRX`, "KORG IOP Sound Driver … (C)2001-2004 KORG
-Inc.") ships with its symbol table, so the rules below are read from its
-code, not guessed; the reverb presets are the disc's own `IOP\LIBSD.IRX`.
+This page helps you get Episode II's music off your disc and listen to it,
+and explains why the kit's recordings sound the way they do.
+
+## In short
+
+* Battle and boss music is stored on the disc as finished recordings, which
+  the kit converts like any other sound.
+* The field and menu music is different: the game plays it live, like sheet
+  music played by an instrument. Each of the 31 songs is a MIDI file (the
+  notes), plus the song's own instrument samples. A sound program from KORG
+  plays them on the PS2's sound chip (the SPU2).
+* For each of those songs the kit gives you three things:
+  * a **WAV** recording, made by copying the way the PS2 plays the song, echo
+    and reverb included. This is the one to listen to.
+  * the **MIDI** file, the notes, for music software.
+  * a **SoundFont** (`.sf2`), the song's instruments in the standard format
+    MIDI players and music software load. It is an approximation.
+* Every instrument sample is also written as its own WAV (3,733 of them).
+* The recordings are made from your own copy of the game, for your own use.
+
+## Step by step
+
+1. **In the app:** run **Unpack the discs**, then **Convert to files you can
+   open**. The songs land in `browse/music/`, the samples in
+   `browse/audio/`.
+2. Play `browse/music/001_milchia.wav` in any audio player.
+
+**From a terminal:**
 
 ```sh
 python cli.py dump   --iso "Disc 1.iso" --out OUT          # also copies IOP\KORGIVAG.IRX and IOP\LIBSD.IRX
@@ -18,6 +38,13 @@ python spu2synth.py OUT/dump/chain0/sound/smf/103_kukai.mid OUT/dump/chain0/soun
 python prj.py OUT/dump/chain0/sound/smf/103_kukai.prj OUT/dump/chain0/sound/smf/103_kukai.vsf kukai.sf2
 ```
 
+`dump` unpacks the disc and copies the two sound modules the renderer needs.
+`browse --kinds music,audio` converts the songs and samples. The last three
+lines are for one song: print its effect settings, render 30 seconds of it,
+and build its SoundFont.
+
+## What you get
+
 | Output | What it is |
 |---|---|
 | `browse/music/NAME.mid` | the song as stored: type 0, 480 PPQN, real tempo |
@@ -26,15 +53,60 @@ python prj.py OUT/dump/chain0/sound/smf/103_kukai.prj OUT/dump/chain0/sound/smf/
 | `browse/music/NAME.wav` | the render: `spu2synth.py`'s model of the driver on the SPU2 |
 | `browse/audio/**.wav` | every named sample of every `.vsf` bank, with loop points (3,733 samples) |
 
+The renders are derived from the disc's data: for your own use, made from
+your own copy of the game.
+
+## How it works, in plain words
+
+KORG's sound program on the disc still carries the names of its own
+functions, so the kit could read exactly how it plays a note instead of
+guessing. Some things that matter for the sound:
+
+* **Drum hits ring out.** Many drum and cymbal samples are marked to play to
+  their end, even when the note in the MIDI is very short. An ordinary MIDI
+  player stops them early, which makes cymbals cut off. The kit's render
+  lets them ring, as the game does.
+* **Each song sets its own echo or reverb**, with messages inside the MIDI
+  file. The kit reads the reverb settings from the PS2's own sound library
+  on the disc, so each song gets the room it was written for.
+* **Channel 10 is not drums.** In ordinary MIDI, channel 10 is the drum
+  kit. This game's driver has no drum channel, so the kit also writes a
+  `.gm.mid` copy with that channel moved, for ordinary players.
+
+## Good to know / Limits
+
+* Five songs were compared with a compressed recording of the real game:
+  the same tempo and pitch, and the overall sound balance within a fraction
+  of a decibel. They are close, not sample-for-sample copies (see
+  [Checked against game rips](#checked-against-game-rips)).
+* Not copied yet: slides between notes (portamento), the pitch envelope, and
+  the songs' loop points. Each render plays the song once and lets it ring
+  out for 6 seconds.
+* The SoundFont is for using the songs in other software. It cannot hold
+  everything the PS2 driver does, so it sounds less like the game than the
+  WAV.
+* The renderer needs numpy and two of the disc's sound modules,
+  `KORGIVAG.IRX` and `LIBSD.IRX`; `dump` copies both.
+
+## Technical details
+
+### Overview
+
+Episode II streams its battle and boss music (`sound\adx\*.adx`) but plays
+its field and menu music live: 31 Standard MIDI files, each with a project
+(`.prj`) and a bank of samples (`.vsf`), played by a sound driver from KORG
+on the PS2's sound processor. The kit turns each song into the MIDI, a
+SoundFont 2 built from the song's own samples, and a WAV render. KORG's
+driver (`IOP\KORGIVAG.IRX`, "KORG IOP Sound Driver … (C)2001-2004 KORG
+Inc.") ships with its symbol table, so the rules below are read from its
+code, not guessed; the reverb presets are the disc's own `IOP\LIBSD.IRX`.
+
 `browse/music.csv` lists each song's effect and length. The renderer needs
 numpy (`requirements.txt`) and two of the disc's IOP modules: the driver,
 `KORGIVAG.IRX`, for its tables, and libsd, `LIBSD.IRX`, for the reverb
 presets. `dump` copies both into `OUT/browse/code/IOP/`.
 
-The renders are derived from the disc's data: for your own use, made from
-your own copy of the game.
-
-## The pieces
+### The pieces
 
 **Samples** (`.vsf`, "VSFp"): SPU ADPCM, one 0x28-byte record per sample
 `{u32, u32, u16 rate, u8 root key, u8 fine, u32 base pitch, u32, u32 size,
@@ -53,9 +125,9 @@ channel 10 is an instrument like any other. A General-MIDI player would
 play it as drums, so the kit writes a copy with channel 10 moved to a free
 channel and also mirrors every program into bank 128 of the SoundFont.
 
-## What the driver does
+### What the driver does
 
-### Keys: hold, choke groups, cores (`ChannelNoteOn`, `ChannelNoteOff`, `ChannelCheckGroup`)
+#### Keys: hold, choke groups, cores (`ChannelNoteOn`, `ChannelNoteOff`, `ChannelCheckGroup`)
 
 * A layer sounds whenever it names a sample (index non-zero). Byte +13 is
   not an on/off flag: bit 0 picks the SPU2 core (1 in nearly every music
@@ -78,7 +150,7 @@ channel and also mirrors every program into bank 128 of the SoundFont.
 * **Timing**: the sequencer runs in the driver's 2 ms timer; events take
   effect on the tick at or after their time.
 
-### Pitch (`VoiceOn`, `PitchCalc`)
+#### Pitch (`VoiceOn`, `PitchCalc`)
 
 Pitch is kept in 1/256 semitone:
 
@@ -96,7 +168,7 @@ The transpose byte is semitones and the fine byte is 1/64 semitone (1.5625
 cents), both signed; `follow` is the key-follow byte (0xFF, or 0 for
 fixed-pitch groove loops, which keep their transpose and fine anyway).
 
-### Volume and pan (`VoiceOn`, `DynamicVolumeExp`, `DynamicPan`)
+#### Volume and pan (`VoiceOn`, `DynamicVolumeExp`, `DynamicPan`)
 
 Every volume goes through the driver's square-law table `32767 (x/127)²`:
 voice level = velocity × layer volume × program volume (+0x13), channel
@@ -104,7 +176,7 @@ level = unit volume × CC11 × CC7; left/right through its equal-power pan
 table (`s_aPanCurve`: 32767 at the hard side, 23170 at centre), pan = layer
 pan + CC10 − 64. The register is `level × pan >> 16` (0x3FFF = full scale).
 
-### The effect unit (`CcProcDataEntryMsb`, `FxProc`, `FxChangeThread`)
+#### The effect unit (`CcProcDataEntryMsb`, `FxProc`, `FxChangeThread`)
 
 The songs set the SPU2 reverb/echo themselves, with NRPNs that each song
 labels with a text event:
@@ -164,7 +236,7 @@ so with a feedback set it behaves as ECHO.
 
 `python songfx.py SONG.mid` prints one song's settings and every change.
 
-## The renderer (`spu2synth.py`)
+### The renderer (`spu2synth.py`)
 
 A voice-by-voice model of the above on the SPU2, in numpy: ADPCM decode,
 the pitch counter in 1/4096 sample, the SPU's 4-point Gaussian interpolation,
@@ -185,7 +257,7 @@ Not modelled: portamento (CC5), the pitch envelope, the driver's hardware
 volume sweeps (changes are ramped over one 2 ms tick), and the songs'
 `loop start` / `loop end` markers (renders play once and ring out 6 s).
 
-### Checked against game rips
+#### Checked against game rips
 
 Five tracks of a 128 kbps game rip (KHInsider) were lined up with the
 renders by chroma and onsets: each matched its song at a chroma similarity
@@ -228,7 +300,7 @@ it can confirm shapes and ratios, not fine detail above ~16 kHz. A PSF2 set
 level checks: per-voice envelopes, the exact reverb tail, the start-up order
 of the effect settings.
 
-### The SoundFont
+#### The SoundFont
 
 `prj.to_sf2` maps what a SoundFont can carry: volume, pan, tuning, the
 ADSR times (scaled to SoundFont semantics: a decay or release time is the
@@ -238,7 +310,7 @@ the songs in other MIDI players and DAWs; the kit's own render does not use
 it. (The kit's first renders, "v1" above, were this SoundFont played by
 fluidsynth.)
 
-## Song names
+### Song names
 
 The MIDI files name themselves in a track-name event, sometimes with a
 working title: `001_milchia` calls itself `001_miltia`, `006_ormus`

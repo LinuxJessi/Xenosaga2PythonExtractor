@@ -83,7 +83,11 @@ brackets; the demo's EXP.ELF code is Japan's apart from addresses):
   0x197380-0x1973fc) builds its texture register from bit 0 only and one
   texture address, and the USA font setup (``FUN_00198bc0``) uploads one
   block; from the code, USA cells 2048-4095 (sheets 2 and 3) are drawn from
-  the same place as cells 0-2047. Not seen in the running game.
+  the same place as cells 0-2047. Seen in PCSX2 on 2026-11-28: with only the
+  pair gate opened, C0A4 (cell 2531) drew cell 483. The kit's optional
+  executable unlock (``UNLOCK_SITES`` below: "kanji" opens the gate for the
+  kanji rows, "kanji2" also uploads and draws the second block) is what makes
+  room for large alphabets; ``Addressing.unlocked`` models it.
 * Not modelled: the half-size mode (control byte 0x18, ``FUN_00198928``),
   ruby, and the ``$``-codes; this module does not measure whole strings.
 
@@ -101,6 +105,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import os
 import struct
 import sys
@@ -203,8 +208,27 @@ def _layout() -> Tuple[list, list]:
     return _MAP
 
 
+# The last few blocks decoded and encoded, by content: the editor's preview of a new
+# script reads the retail fonts and writes rebuilt ones on every scan, and the pure-Python
+# loops below take about 0.1 s a block. Callers get their own copies.
+_DECODED: "dict" = {}
+_ENCODED: "dict" = {}
+_CACHE_MAX = 8
+
+
+def _remember(table: dict, key, value) -> None:
+    table.pop(key, None)
+    table[key] = value
+    while len(table) > _CACHE_MAX:
+        del table[next(iter(table))]
+
+
 def decode_block(block: bytes) -> Tuple[bytearray, bytearray]:
     """One 0x3C000 block -> two 640x768 sheets of values 0..3 (row-major)."""
+    key = hashlib.sha1(block).digest()
+    got = _DECODED.get(key)
+    if got is not None:
+        return bytearray(got[0]), bytearray(got[1])
     offs, shifts = _layout()
     lo = bytearray(SHEET_W * SHEET_H)
     hi = bytearray(SHEET_W * SHEET_H)
@@ -212,16 +236,27 @@ def decode_block(block: bytes) -> Tuple[bytearray, bytearray]:
         nib = (block[offs[i]] >> shifts[i]) & 0xF
         lo[i] = nib & 3
         hi[i] = nib >> 2
+    _remember(_DECODED, key, (bytes(lo), bytes(hi)))
     return lo, hi
 
 
 def encode_block(lo: Sequence[int], hi: Sequence[int]) -> bytes:
+    try:
+        key = hashlib.sha1(bytes(lo)).digest() + hashlib.sha1(bytes(hi)).digest()
+    except (TypeError, ValueError):
+        key = None
+    got = _ENCODED.get(key) if key else None
+    if got is not None:
+        return got
     offs, shifts = _layout()
     out = bytearray(BLOCK)
     for i in range(SHEET_W * SHEET_H):
         nib = (lo[i] & 3) | ((hi[i] & 3) << 2)
         out[offs[i]] |= nib << shifts[i]
-    return bytes(out)
+    out = bytes(out)
+    if key:
+        _remember(_ENCODED, key, out)
+    return out
 
 
 # --- Episode II addressing ----------------------------------------------------
@@ -278,11 +313,15 @@ def xs2_cell(lead: int, trail: int, extra: Sequence[Tuple[int, int]] = (), a9: b
     return FALLBACK_CELL
 
 
-def us_two_byte(lead: int, trail: int) -> bool:
+def us_two_byte(lead: int, trail: int, unlock: bool = False) -> bool:
     """USA ``FUN_00194dd0``: the only two-byte codes the USA print and width
-    functions read as a pair. Any other byte from 0x80 up is one character."""
+    functions read as a pair. Any other byte from 0x80 up is one character.
+    ``unlock``: the gate the kit's large-alphabet patch writes (``UNLOCK_SITES``):
+    the retail rules, and lead A5 or B0-CF with trail A1-FE as well."""
     if trail == 0:
         return False
+    if unlock and lead in UNLOCK_LEADS:
+        return 0xA1 <= trail <= 0xFE
     if lead in (0xA4, 0xA6, 0xAD):
         return True
     if lead == 0xA1:
@@ -290,6 +329,223 @@ def us_two_byte(lead: int, trail: int) -> bool:
     if lead == 0xA2:
         return trail in (0xA2, 0xA3, 0xA4, 0xF6)
     return False
+
+
+# --- room for large alphabets: the USA executable's optional unlock --------------
+#
+# The USA font files still hold the Japanese kanji cells (1024-3988, sheets 1-3),
+# but the USA code cannot reach them: its pair gate ``FUN_00194dd0`` passes a
+# short whitelist, and its font set-up ``FUN_00198bc0`` uploads only the first
+# texture block (cells 0-2047), where the Japanese build uploads both. Two
+# patches of SLUS_208.92 (= SLUS_211.33), each a list of (VA, retail bytes, new
+# bytes) checked word for word before anything is written (``glyphs.apply_patches``):
+#
+# gate    ``FUN_00194dd0`` rewritten in its own 52 words: the retail whitelist,
+#         bit for bit (all 65,536 lead/trail pairs compared in the self-test), plus
+#         lead B0-CF with trail A1-FE (the kanji rows: cell = lead*94 + trail -
+#         0x3D41, ``FUN_001979e0``) and lead A5 with trail A1-FE (cells 288-381:
+#         a second code for every Latin-1 letter, which the encoder uses for the
+#         letters whose own byte became a lead). The A1/A2 trail lists moved into
+#         the body of ``FUN_00197988`` (the extra-kanji lookup: the USA list at
+#         0x63E870 is empty, so it only ever returned 0x7F and still does, in two
+#         words). The gate's last 28 words hold a copy of the block-0 upload packet
+#         (0x63EBD0) with the destination 0x3820: data for the second patch.
+#         No visible retail string changes its reading (measured on USA Disc 1:
+#         no shown row has a lone A5 or B0-CF byte in front of a byte A1-FE).
+# block1  the second texture block. ``FUN_00198bc0`` (0x198C30-0x198C90) queues
+#         the same DMA refs as before plus two: the packet above and the font
+#         buffer + 0x3C020 (what the Japanese 0x198B40 does); ``FUN_00197200``
+#         (0x197380-0x197400) builds the same TEX0 and flips TBP0 0x3C20 -> 0x3820
+#         when bit 1 of the sheet number is set (Japan 0x197204 picks its block the
+#         same way). VRAM 0x3820-0x3BDF is where the Japanese build keeps its own
+#         first block; both builds treat 0x3800-0x3FFF as scratch that every user
+#         uploads before drawing (the font is uploaded on every text begin).
+#
+# Seen in PCSX2 (2026-11-28): with "gate" alone B0A1.. draw cells 1024-2047 and
+# cells from 2048 up alias onto 0-2047 (世 drew as cell 483); with both, cells of
+# sheets 1, 2 and 3 draw right in menus, the opening scene and the field.
+_OLD_194DD0 = bytes.fromhex(
+    "ff00a530ff0084302f00a0102d100000a40002242a00821000000000a60002242700821000000000ad00022424008210"
+    "00000000a100022417008214a2000224fb0002241e00a21000000000bd0002241b00a21000000000da0002241800a210"
+    "00000000db0002241500a21000000000df0002241200a21000000000f90002240f00a21000000000fa0002240c00a210"
+    "00000000a20002240b0082142d1000005e00a224ff0042300300422c0400401400000000f60002240300a2542d100000"
+    "0800e003010002240800e00300000000")
+_NEW_194DD0 = bytes.fromhex(
+    "ff00a530ff00843050ff82242000422ca50081380100212c25104100030040105fffa3240800e0035e00622c0600a010"
+    "5fff84240200812ce10a2014281002340d00812c061082000800e0032410410000000000000000000000000000000000"
+    "0000000000000000000000110600005105000000000000100e0000000000000000000000000000003f00000000000000"
+    "000000002038050050000000000000000000000000000000510000000000000040010000c00000005200000000000000"
+    "00000000000000005300000000000000")
+_OLD_197988 = bytes.fromhex(
+    "6400023cff00843070e84624ff00a5300000c2900d0040102d38000000000000050082540200c6240100c3900800a310"
+    "950fe2240200c6240000c2900000000000000000f6ff40140100e7247f0002240800e00300000000")
+_NEW_197988 = bytes.fromhex(
+    "0800e0037f0002240c008014ffff61240070023c040042343c1002000060013c0100213425104100e4ff63243f00612c"
+    "161062000800e003241041000300212cf600a2380100422c0800e003251041000000000000000000")
+_OLD_197380 = bytes.fromhex(
+    "01002431ab60023c5300033c003c84240180053400404234165363340070013c000125ac0070013c040122ac0070013c"
+    "080123ac0070013c0c0120ac0a00c0147c2104000020023c060042343814020042a942343814020020bc423409000010"
+    "25388200000000000020023c020042343814020042a942343814020020bc423425388200")
+_NEW_197380 = bytes.fromhex(
+    "01002431ab60023c5300033c003c84240180053400404234165363340070013c000125ac040122ac080123ac0c0120ac"
+    "7c2104000020023c020042340100c52c80280500251045003814020042a942343814020020bc423402002531402a0500"
+    "2610450007000010253882000000248e2d3800002d40000060ad04082d48000000000000")
+_OLD_198C30 = bytes.fromhex(
+    "8e00023c00ad50240000248e0000058e023c06242d3800002d40000060ad040c2d4800006400053c0000248ec0e6a524"
+    "0f0006242d3800002d40000060ad040c2d4800006400053c0000248e40eca524090006242d3800002d40000060ad040c"
+    "2d480000")
+_NEW_198C30 = bytes.fromhex(
+    "8e00023c00ad50240000058efb5c060c023c06241900053c304ea524fb5c060c070006240000058e0300013c20c02134"
+    "2128a100fb5c060c023c06246400053cc0e6a524fb5c060c0f0006246400053c40eca524fb5c060c0900062400000000"
+    "00000000")
+
+UNLOCK_SITES = (
+    ("gate", 0x194DD0, _OLD_194DD0, _NEW_194DD0, "pair gate FUN_00194dd0: + lead A5 / B0-CF with trail A1-FE"),
+    ("gate", 0x197988, _OLD_197988, _NEW_197988, "FUN_00197988 -> 0x7F in two words; the gate's A1/A2 trail lists"),
+    ("block1", 0x197380, _OLD_197380, _NEW_197380, "draw FUN_00197200: TBP0 0x3820 for sheets 2 and 3"),
+    ("block1", 0x198C30, _OLD_198C30, _NEW_198C30, "font set-up FUN_00198bc0: upload the second block too"),
+)
+UNLOCK_MODES = {"none": (), "kanji": ("gate",), "kanji2": ("gate", "block1")}
+UNLOCK_DRAWABLE = {"none": 2048, "kanji": 2048, "kanji2": 4096}
+UNLOCK_LEADS = frozenset({0xA5} | set(range(0xB0, 0xD0)))      # leads the unlocked gate adds
+KANJI_FIRST = 1024                                # B0A1
+KANJI_END = 0xCF * 94 + 0xFE - 0x3D41 + 1         # one past CFFE (cell 4031)
+LATIN1_ALT_LEAD = 0xA5                            # A5 tt -> cell tt + 0x7F: Latin-1 byte b = A5 (b + 1)
+
+
+def latin1_alt(b: int) -> bytes:
+    """The two-byte code of the Latin-1 letter whose own byte is ``b`` (A0-FD) under
+    the unlocked gate: lead A5 reaches the same cell (b + 0x80 = trail + 0x7F)."""
+    if not 0xA0 <= b <= 0xFD:
+        raise FontError(f"byte {b:#04x} has no A5 code")
+    return bytes((LATIN1_ALT_LEAD, b + 1))
+
+
+def _site_state(exe: bytes, part: str) -> Optional[bool]:
+    """True: every site of ``part`` holds its patched bytes; False: every one its retail
+    bytes; None: neither (another executable, or a partly applied patch)."""
+    import region
+    state = set()
+    for name, va, old, new, _what in UNLOCK_SITES:
+        if name != part:
+            continue
+        try:
+            cur = region.read_va(exe, va, len(old))
+        except region.ElfError:
+            return None
+        state.add(True if cur == new else False if cur == old else None)
+    return state.pop() if len(state) == 1 else None
+
+
+def unlock_of(exe: bytes) -> str:
+    """Which unlock an executable carries: "none" (retail at every site, or not the
+    USA executable at all), "kanji" or "kanji2". A partly applied patch is a FontError."""
+    gate, block1 = _site_state(exe, "gate"), _site_state(exe, "block1")
+    if gate is True and block1 is True:
+        return "kanji2"
+    if gate is True and block1 is False:
+        return "kanji"
+    if gate is True or block1 is True or _any_site_patched(exe):
+        raise FontError("this executable carries only part of the kit's large-alphabet patch")
+    return "none"
+
+
+def _any_site_patched(exe: bytes) -> bool:
+    """Does any single unlock site hold its patched bytes? (``_site_state`` answers None
+    for a part that is half retail, half patched; that is a partly applied patch too.)"""
+    import region
+    for _name, va, old, new, _what in UNLOCK_SITES:
+        try:
+            if new != old and region.read_va(exe, va, len(new)) == new:
+                return True
+        except region.ElfError:
+            return False
+    return False
+
+
+def unpatched(exe: bytes) -> bytes:
+    """``exe`` with every unlock site that holds its patched bytes put back to retail."""
+    import region
+    out = bytearray(exe)
+    for _name, va, old, new, _what in UNLOCK_SITES:
+        try:
+            o = region.va_to_offset(exe, va, len(new))
+        except region.ElfError:
+            continue
+        if out[o:o + len(new)] == new:
+            out[o:o + len(new)] = old
+    return bytes(out)
+
+
+def run_gate(code: dict, lead: int, trail: int, entry: int = 0x194DD0) -> int:
+    """Run the pair gate's machine code (``code``: {VA: word}) on one lead and trail
+    and return v0. A dozen MIPS instructions, with delay slots: enough to compare
+    the patched gate with ``us_two_byte`` over every input (the self-test does)."""
+    reg = [0] * 32
+    reg[4], reg[5], reg[31] = lead, trail, 0
+    M = (1 << 64) - 1
+
+    def sx(v, bits):
+        v &= (1 << bits) - 1
+        return v - (1 << bits) if v >> (bits - 1) else v
+    pc, nxt, steps = entry, entry + 4, 0
+    while pc:
+        steps += 1
+        if steps > 200 or pc not in code:
+            raise FontError(f"the gate code left its patch at {pc:#x}")
+        w = code[pc]
+        op, rs, rt, rd, sa, fn, imm = w >> 26, w >> 21 & 31, w >> 16 & 31, w >> 11 & 31, w >> 6 & 31, w & 63, w & 0xFFFF
+        target = nxt + 4
+        if op == 0:
+            if fn == 0x08:                                  # jr
+                target = reg[rs]
+            elif fn == 0x25:
+                reg[rd] = reg[rs] | reg[rt]
+            elif fn == 0x2D:                                # daddu (the compiler's move)
+                reg[rd] = (reg[rs] + reg[rt]) & M
+            elif fn == 0x24:
+                reg[rd] = reg[rs] & reg[rt]
+            elif fn == 0x06:                                # srlv (32-bit)
+                reg[rd] = sx((reg[rt] & 0xFFFFFFFF) >> (reg[rs] & 31), 32) & M
+            elif fn == 0x16:                                # dsrlv
+                reg[rd] = (reg[rt] & M) >> (reg[rs] & 63)
+            elif fn == 0x3C:                                # dsll32
+                reg[rd] = (reg[rt] << (sa + 32)) & M
+            elif w != 0:
+                raise FontError(f"gate code: instruction {w:08x} at {pc:#x} is not modelled")
+        elif op == 0x09:                                    # addiu
+            reg[rt] = sx(reg[rs] + sx(imm, 16), 32) & M
+        elif op == 0x0B:                                    # sltiu
+            reg[rt] = int((reg[rs] & M) < (sx(imm, 16) & M))
+        elif op == 0x0C:
+            reg[rt] = reg[rs] & imm
+        elif op == 0x0D:
+            reg[rt] = reg[rs] | imm
+        elif op == 0x0E:
+            reg[rt] = reg[rs] ^ imm
+        elif op == 0x0F:                                    # lui
+            reg[rt] = sx(imm << 16, 32) & M
+        elif op in (4, 5, 0x15):                            # beq, bne, bnel
+            taken = (reg[rs] == reg[rt]) == (op == 4)
+            if taken:
+                target = nxt + (sx(imm, 16) << 2)
+            elif op == 0x15:                                # bnel not taken: the delay slot is skipped
+                nxt, target = nxt + 4, nxt + 8
+        else:
+            raise FontError(f"gate code: instruction {w:08x} at {pc:#x} is not modelled")
+        reg[0] = 0
+        pc, nxt = nxt, target
+    return reg[2]
+
+
+def gate_code(patched: bool) -> dict:
+    """{VA: word} of the gate's two code sites, retail or patched."""
+    out = {}
+    for name, va, old, new, _what in UNLOCK_SITES:
+        if name == "gate":
+            blob = new if patched else old
+            out.update({va + 4 * i: w for i, w in enumerate(struct.unpack(f"<{len(blob) // 4}I", blob))})
+    return out
 
 
 class Glyph(NamedTuple):
@@ -321,6 +577,7 @@ class Addressing:
     prop_pad: int
     drawable: int
     sys_widths: Tuple[int, ...] = ()            # USA: width of bytes 0x20..0x7F without $han
+    unlock: str = "none"                        # USA: the large-alphabet patch (UNLOCK_MODES)
 
     @classmethod
     def from_executable(cls, elf: bytes, profile) -> "Addressing":
@@ -356,7 +613,22 @@ class Addressing:
                 raise FontError(f"cannot read the width table from the executable: {e}")
             if any(not 0 < w <= 32 for w in sysw):
                 raise FontError("the width table is not at the profile's address: wrong executable?")
-        return cls(profile.name, tuple(ascii_codes), tuple(extra), sys_widths=sysw, **_BUILDS[profile.name])
+        adr = cls(profile.name, tuple(ascii_codes), tuple(extra), sys_widths=sysw, **_BUILDS[profile.name])
+        # a copy the kit built with the large-alphabet patch reads pairs through the patched gate
+        return adr.unlocked(unlock_of(elf)) if adr.latin1 else adr
+
+    def unlocked(self, mode: str) -> "Addressing":
+        """This addressing after the executable unlock ``mode`` (``UNLOCK_MODES``):
+        the patched gate, and with "kanji2" all four sheets in the draw call's reach."""
+        if mode not in UNLOCK_MODES:
+            raise FontError(f"unknown unlock {mode!r}; one of {', '.join(UNLOCK_MODES)}")
+        if mode == self.unlock:
+            return self
+        if not self.latin1:
+            raise FontError(f"the {self.region} build reads every byte from 0xA0 up as a lead already; "
+                            f"the unlock is for the USA executable")
+        import dataclasses
+        return dataclasses.replace(self, unlock=mode, drawable=UNLOCK_DRAWABLE[mode])
 
     @classmethod
     def from_iso(cls, iso) -> "Addressing":
@@ -374,10 +646,11 @@ class Addressing:
 
     def two_byte(self, lead: int, trail: int) -> bool:
         """Does the print function read (lead, trail) as one two-byte code?
-        USA: ``FUN_00194dd0``. Japan: any byte from 0xA0 up leads a pair."""
+        USA: ``FUN_00194dd0`` (as patched, under an unlock). Japan: any byte from
+        0xA0 up leads a pair."""
         if not self.latin1:
             return lead >= 0xA0
-        return us_two_byte(lead, trail)
+        return us_two_byte(lead, trail, self.unlock != "none")
 
     def glyph(self, text: bytes, i: int = 0, han: bool = True) -> Glyph:
         """The character at ``text[i]`` as the print function reads it. ``han``
@@ -447,7 +720,8 @@ class Addressing:
         return Measurer(self, metrics, han, prop, xx1)
 
     def reachable(self, cell: int) -> bool:
-        """False for a cell the build's draw call cannot address (USA: sheets 2 and 3)."""
+        """False for a cell the build's draw call cannot address (USA: sheets 2 and 3,
+        unless the "kanji2" unlock uploads the second block)."""
         return 0 <= cell < self.drawable
 
     def table(self, metrics: Sequence[Tuple[int, int]] = (), han: bool = True, prop: bool = True) -> List[dict]:
@@ -1032,6 +1306,22 @@ def _synthetic_elf(ascii_va: int, list_va: int, extra: Sequence[Tuple[int, int]]
     return bytes(head) + ph + bytes(seg_off - 0x34 - 32) + bytes(seg)
 
 
+def _sites_elf() -> bytes:
+    """A tiny ELF whose one PT_LOAD segment holds the retail bytes of every unlock
+    site at its VA (zero elsewhere): enough for ``unlock_of`` and ``apply_patches``."""
+    lo = min(va for _n, va, *_ in UNLOCK_SITES) & ~0xFFF
+    hi = max(va + len(o) for _n, va, o, *_ in UNLOCK_SITES)
+    seg = bytearray(hi - lo)
+    for _n, va, o, _nw, _w in UNLOCK_SITES:
+        seg[va - lo:va - lo + len(o)] = o
+    head = bytearray(0x34)
+    head[:6] = b"\x7fELF\x01\x01"
+    struct.pack_into("<I", head, 0x1C, 0x34)
+    struct.pack_into("<HH", head, 0x2A, 32, 1)
+    return bytes(head) + struct.pack("<8I", 1, 0x1000, lo, lo, len(seg), len(seg), 5, 0x1000) \
+        + bytes(0x1000 - 0x34 - 32) + bytes(seg)
+
+
 def self_test() -> int:
     import region
     ok = True
@@ -1041,6 +1331,15 @@ def self_test() -> int:
         print(("ok    " if cond else "FAIL  ") + msg)
         ok &= bool(cond)
 
+    # the block caches hand out copies: changing a decoded sheet does not change the next decode
+    blk = bytes((i * 37) & 0xFF for i in range(BLOCK))
+    lo, hi = decode_block(blk)
+    lo2, hi2 = bytearray(lo), bytearray(hi)
+    lo[0] ^= 3
+    lo3, hi3 = decode_block(blk)
+    check(lo3 == lo2 and hi3 == hi2 and lo3 is not lo, "decode_block: a cached decode is a fresh copy")
+    check(encode_block(lo2, hi2) == blk and encode_block(lo2, hi2) == blk and encode_block(lo, hi) != blk,
+          "encode_block: round trip, cached or not, and a changed sheet encodes differently")
     # the lookup: values checked against xs2-analysis/jp/text-fonts/xs2cell.py and the JP font
     check(xs2_cell(0xA4, 0xA2) == 193 and xs2_cell(0xB0, 0xA1) == 1024, "A4A2 -> cell 193, B0A1 -> cell 1024")
     check(xs2_cell(0xA5, 0xA2) == 289 and xs2_cell(0xAD, 0xB5) == 564, "A5A2 -> 289, ADB5 -> 564")
@@ -1148,6 +1447,76 @@ def self_test() -> int:
     rows = jp.table(fj.metrics)
     check(sum(r["kind"] == "lead" for r in rows) == 96 and next(r for r in rows if r["byte"] == "23")["kind"] == "escape",
           "Japan byte table: 96 lead bytes, '#' is an escape")
+
+    # room for large alphabets: the unlocked gate, its machine code, and the patch sites
+    check(us_two_byte(0xB0, 0xA1, True) and us_two_byte(0xCF, 0xFE, True) and us_two_byte(0xA5, 0xCA, True)
+          and not us_two_byte(0xB0, 0xA0, True) and not us_two_byte(0xD0, 0xA1, True)
+          and not us_two_byte(0xC9, 0x74, True) and not us_two_byte(0xB0, 0xA1),
+          "the unlocked gate: lead A5 / B0-CF with trail A1-FE pair; É before an ASCII letter stays one byte")
+    for patched in (False, True):
+        code = gate_code(patched)
+        bad = [(a, b) for a in range(256) for b in range(256)
+               if bool(run_gate(code, a, b)) != us_two_byte(a, b, patched)]
+        check(not bad, f"the {'patched' if patched else 'retail'} gate's machine code agrees with us_two_byte on all "
+                       f"65,536 lead/trail pairs" + (f" (first mismatch {bad[0]})" if bad else ""))
+    same = [(a, b) for a in range(256) for b in range(256) if a not in UNLOCK_LEADS
+            and us_two_byte(a, b) != us_two_byte(a, b, True)]
+    check(not same, "the unlock changes the reading of no pair whose lead is not A5 or B0-CF")
+    k1, k2 = us.unlocked("kanji"), us.unlocked("kanji2")
+    check(k1.glyph(b"\xb0\xa1") == Glyph(2, "cell", 0xB0A1, 1024) and k1.glyph(b"\xcf\xfe").cell == KANJI_END - 1
+          and k1.glyph(b"\xc9t") == us.glyph(b"\xc9t") and k1.glyph(b"\xa4\xa2") == us.glyph(b"\xa4\xa2"),
+          "unlocked: B0A1 is two bytes, cell 1024; CFFE cell 4031; É + ASCII and the A4 pairs read as before")
+    check(k1.glyph(latin1_alt(0xC9) + b"\xc9").cell == us.glyph(b"\xc9t").cell == 329
+          and all(k1.glyph(latin1_alt(b) + b"\xff").cell == b + 0x80 for b in range(0xA0, 0xFE)),
+          "unlocked: A5 (b + 1) draws the cell of the Latin-1 byte b (É = A5CA, cell 329), whatever follows")
+    check(not k1.reachable(2048) and k2.reachable(2048) and k2.reachable(4031) and k1.unlock == "kanji"
+          and us.unlocked("none") is us,
+          "unlock kanji: sheets 2 and 3 still out of reach; kanji2: all four sheets")
+    check(k1.measurer(fu.metrics, han=True, prop=True).width(b"\xb0\xa1A") == 19 + wa
+          and us.measurer(fu.metrics, han=True, prop=True).width(b"\xb0\xa1") == (304 % 12 + 3) + (289 % 12 + 3),
+          "width: an unlocked kanji-row pair is one fixed cell (19); retail reads the same bytes as ° and ¡")
+    try:
+        jp.unlocked("kanji")
+        check(False, "the unlock is refused for the Japanese build")
+    except FontError:
+        check(True, "the unlock is refused for the Japanese build")
+    # an executable image holding the four sites: state detection and unpatched()
+    retail_exe = _sites_elf()
+    lo = min(va for _n, va, *_ in UNLOCK_SITES) & ~0xFFF
+
+    def with_parts(*parts):
+        out = bytearray(retail_exe)
+        for n, va, o, nw, _w in UNLOCK_SITES:
+            if n in parts:
+                out[0x1000 + va - lo:0x1000 + va - lo + len(nw)] = nw
+        return bytes(out)
+    check(unlock_of(retail_exe) == "none" and unlock_of(with_parts("gate")) == "kanji"
+          and unlock_of(with_parts("gate", "block1")) == "kanji2" and unlock_of(b"") == "none",
+          "unlock_of: none / kanji / kanji2 from the bytes at the patch sites; any other file is none")
+    check(unpatched(with_parts("gate", "block1")) == retail_exe and unpatched(retail_exe) == retail_exe,
+          "unpatched puts the retail bytes back at every site")
+    try:
+        unlock_of(with_parts("block1"))
+        check(False, "a partly applied patch is refused")
+    except FontError:
+        check(True, "a partly applied patch (second block without the gate) is refused")
+    # one site of a part patched, the others retail: a partly applied patch too, not "none"
+    one = bytearray(retail_exe)
+    n0, va0, _o0, nw0, _w0 = next(x for x in UNLOCK_SITES if x[3] != x[2])
+    one[0x1000 + va0 - lo:0x1000 + va0 - lo + len(nw0)] = nw0
+    several = sum(1 for x in UNLOCK_SITES if x[0] == n0) > 1
+    try:
+        got = unlock_of(bytes(one))
+        check(not several and got in ("kanji", "kanji2"),
+              f"one patched site alone is refused as a partly applied patch (got {got!r})")
+    except FontError:
+        check(True, "one patched site alone (the rest of its part retail) is refused as a partly applied patch")
+    check(all(len(o) == len(nw) and len(o) % 4 == 0 for _n, _va, o, nw, _w in UNLOCK_SITES)
+          and _NEW_194DD0[96:] == bytes.fromhex("0000000000000000000000110600005105000000000000100e00000000000000"
+                                               "00000000000000003f00000000000000000000002038050050000000000000000"
+                                               "000000000000000510000000000000040010000c000000052000000000000000"
+                                               "0000000000000005300000000000000"),
+          "every site keeps its length; the gate's tail is the upload packet with BITBLTBUF DBP 0x3820")
 
     # the file layer: build -> parse -> build, PNG round trip, metrics cannot grow
     f = blank(384)

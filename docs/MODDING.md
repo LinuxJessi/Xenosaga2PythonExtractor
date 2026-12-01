@@ -1,5 +1,40 @@
 # Modding Xenosaga Episode II with the kit
 
+This page shows how to change the game: repaint its pictures, rewrite its
+text, or swap any file on the disc for your own. Each section starts with
+what the command is for and how to run it; the exact rules and the evidence
+behind them follow underneath.
+
+## In short
+
+* **Your original disc image is never changed.** Every command writes a new
+  copy (a disc image is a copy of your game disc as one file). You test that
+  copy in PCSX2, the PS2 emulator.
+* **To combine edits**, give one command's new disc as the next command's
+  input.
+* **Every write is checked.** The kit reads back what it wrote before it
+  hands you the new disc. If anything is wrong, you get no disc and an
+  explanation, never a half-written one.
+
+| You want to change | Card in the app | Command | Section |
+|---|---|---|---|
+| a texture's colour, quickly (for example KOS-MOS's hair) | Recolour textures (quick) | `recolor` | [Recolouring textures](#recolouring-textures-recolor) |
+| any picture, by painting it | Put edited pictures back | `texture-import` | [Editing textures](#editing-textures-texture-import) |
+| the battle screen's words and icons | Export / Put the battle screen pictures back | `statsheet-export`, `statsheet-import` | [The battle screen's pictures](#the-battle-screens-pictures-statsheet-export--statsheet-import) |
+| dialogue, menus, subtitles, quest text, battle names | Export the game text to edit / Put edited text back | `text-export`, `text-import` | [Text](#text-text-export--text-import) |
+| the few messages inside the game program (`Saving...`) | Export the text inside the game program / Put program text back | `exe-export`, `exe-import` | [Executable strings](#executable-strings-exe-export--exe-import) |
+| any file at all | Replace a file on the disc | `patch` | [Any file](#any-file-patch) |
+
+To see where the game shows text and what the kit can do with each place,
+run `text-coverage` ([What is covered](#what-is-covered-text-coverage)).
+What has been seen working in the emulator is listed at the end
+([Checked in the running game](#checked-in-the-running-game-pcsx2-29-2026-11-05)).
+To translate the whole game, [TRANSLATING.md](TRANSLATING.md) and the
+translation editor are the easier road; for letters the game's font does
+not have, see [ALPHABETS.md](ALPHABETS.md).
+
+## Safety: what the kit refuses
+
 Everything here writes into a **copy** of your disc image. The original is
 never opened for writing. `--out` must name another file: the input itself is
 refused, also through a symlink or a hard link. The copy is made and patched
@@ -14,6 +49,13 @@ serial can be listed, dumped and browsed; every writer refuses it and says
 which serial it saw.
 
 ## How writing works
+
+In plain words: the game keeps a table of contents that says where each of
+its files starts on the disc and how big it is. When you change a file, the
+kit either writes it back in the same place (if it still fits) or, if you
+allow it with `--grow`, puts it at the end of the disc and points the table
+of contents there. The game follows the table, so it finds the file either
+way.
 
 The game finds every object through the binary TOC (`toc.py`): a sector
 and a size per file, at fixed positions inside the TOC file. `repack.py`
@@ -30,10 +72,33 @@ one of two ways:
   append. Disc 1 can grow by 17 MB before it stops fitting a single-layer
   DVD (emulators do not care).
 
+The discs are ISO9660 + UDF bridge images. Since 2026-11-26 every write also
+updates the UDF half (`udf.py`, `repack.sync_udf`). A grown image gets one
+more sector for the moved UDF end anchor, the UDF partition and integrity
+sizes follow, and a moved or resized ISO9660 file (`OV01.OVL`, the boot ELF)
+gets its UDF file entry rewritten. The game never reads UDF, but tools that
+mount or burn the image do. Checked on USA Disc 1 with a grown script and a
+relocated `OV01.OVL`: pycdlib's UDF reader returns the same 21 files, with the
+same bytes, as ISO9660.
+
 ARX-compressed objects are recompressed by the kit's clone of Monolith's
 packer; an untouched object recompresses to the same bytes.
 
 ## Recolouring textures: `recolor`
+
+This is the quick way to change a texture's colour (a texture is the painted
+picture wrapped around a model). You name the textures and a new hue, and
+the kit changes them everywhere they appear on the disc. Out of the box it
+turns KOS-MOS's hair pink.
+
+**Step by step.**
+
+1. In the app, open **Recolour textures (quick)** and pick your disc image.
+2. Tick **Dry run** and give a Preview folder to see before/after pictures
+   without writing anything.
+3. Run it again without Dry run and with an output file to get the new disc.
+
+From a terminal:
 
 ```sh
 python cli.py recolor --iso "Disc 1.iso" --out pink.iso                     # KOS-MOS's hair, pink
@@ -41,6 +106,12 @@ python cli.py recolor --iso "Disc 1.iso" --out x.iso --rule 'shion*_hair=all' --
 python cli.py recolor --iso "Disc 1.iso" --dry-run --preview prev/          # before/after PNGs only
 python cli.py recolor --iso pink.iso --out pink2.iso --xtx 'yajima\titleobj.xtx'    # a second edit: a new file again
 ```
+
+The first line turns KOS-MOS's hair pink. The second turns Shion's hair to
+hue 0.08. The third only writes before/after pictures. The fourth tints the
+title menu words on the disc the first line made.
+
+**How it works.**
 
 A texture is named by its `.txy` entry, the names the artists gave them
 (`kosmos00_hair_col`, `shion00_face`; `browse` writes them as file names).
@@ -69,6 +140,26 @@ Models live in chain 0, which is on both discs: patch each disc you play.
 
 ## Editing textures: `texture-import`
 
+This lets you paint over any picture the kit exported (model textures, menu
+pictures, pictures inside effects, and textures inside the Blender `.glb`
+files) and put your painting back into a copy of the disc. Only the pictures
+you changed are written.
+
+**Step by step.**
+
+1. Run **Convert to files you can open** so you have the PNG pictures and
+   `.glb` models.
+2. Copy the `browse` folder, or just the PNGs you want to change, keeping
+   their folder layout. Paint in the copy. Keep each picture the same size
+   and the same file name.
+3. In the app, open **Put edited pictures back**, give it your disc image
+   and the edited folder, and tick **Dry run** first. The dry run lists what
+   would change, including other copies of the same picture (see "The sweep"
+   below).
+4. Run it again without Dry run to get the new disc, then test it in PCSX2.
+
+From a terminal:
+
 ```sh
 python cli.py browse --out out/ --kinds textures,xtx,models       # the PNGs and .glb files to edit
 cp -R out/browse edited/                                          # edit PNGs in the copy
@@ -76,6 +167,25 @@ python cli.py texture-import --iso "Disc 1.iso" --tree edited/ --dry-run
 python cli.py texture-import --iso "Disc 1.iso" --tree edited/ --out modded.iso --preview prev/ [--grow]
 python cli.py texture-import --iso "Disc 1.iso" --verify-roundtrip  # writes nothing: a self-check on the disc
 ```
+
+The first line exports the pictures and models. The second makes a copy to
+paint in. The third is a dry run. The fourth writes the new disc, with
+before/after pictures in `prev/`. The last only checks that the kit can
+re-encode every picture on your disc exactly.
+
+**Good to know, in plain words.**
+
+* The game often stores the same picture several times, under different
+  names. By default the kit changes every copy, so your edit shows
+  everywhere. The dry run lists them.
+* Most textures can only use a fixed list of colours (a palette), often
+  shared with other textures. The kit never changes a colour another texture
+  needs, so a heavily repainted picture may come out with slightly different
+  colours. It tells you when that happens.
+* Your edits are checked on the new disc image. They have not yet been seen
+  in the running game.
+
+**The details.**
 
 Paint over any PNG `browse` wrote and give the folder back. The command
 compares every PNG with what the disc decodes to and writes only the ones
@@ -231,7 +341,86 @@ either way), how the engine treats the title sheet's alpha values above 128,
 and whether edits inside effect files are accepted (no checksum was found or
 assumed).
 
+## The battle screen's pictures: `statsheet-export` / `statsheet-import`
+
+In the app: **Export the battle screen pictures**, draw on `stat.png`, then
+**Put the battle screen pictures back**, then **Replace a file on the disc**
+with the `stat.xtx` it made.
+
+The words the battle screen shows as pictures (`BOOST`, `-SELECT-`, `STOCK`,
+`ETHER`, `ITEM`, `Break Block`, `Thunder`, `FRONT`/`SELECT`/`BACK`...), its
+digits, portraits and icons are one sheet, `yamamoto\stat\stat.xtx`. It is the
+one UI sheet whose palettes are read from the code that draws it
+([FORMATS](FORMATS.md), "The battle HUD sheet"), so it has its own pair of
+commands instead of `texture-import`:
+
+    python cli.py statsheet-export --iso DISC1.iso --out tr/statsheet
+    (draw on tr/statsheet/stat.png; keep it 1024x256 and move nothing)
+    python cli.py statsheet-import --iso DISC1.iso --png tr/statsheet/stat.png --out tr/statsheet-out
+    python cli.py patch --iso DISC1.iso --out NEW.iso --set "chain0:yamamoto\stat\stat.xtx=tr/statsheet-out/stat.xtx"
+
+* `stat.png` shows each of the 166 sprites in its own palette, the rest
+  transparent. `statsheet.json` lists every rectangle (position, size,
+  palette, the function that draws it).
+* Only pixels you changed are written, each as the nearest colour its
+  sprite's palette already has. Palettes are shared between sprites and are
+  never changed; the report counts the pixels that were not an exact colour
+  and gives the worst distance. Paint with colours picked from the same
+  sprite to stay exact.
+* Sizes and positions are fixed by the code: a longer word has to fit the
+  rectangle of the one it replaces (82x17 for the command words).
+* A change outside every sprite is refused (`stat-unassigned.png` shows those
+  parts). An unedited `stat.png` gives back the disc's file byte for byte.
+* The sheet is on both discs (chain 0): patch each one. USA and Japan carry
+  the same sheet; the demo disc is refused.
+
+Not yet tried in the game: the round trip is proven on the disc image, not on
+screen.
+
 ## Text: `text-export` / `text-import`
+
+This is how you change the game's words: dialogue, menus, movie subtitles,
+quest text, battle names and the save title. The kit writes them out as
+ordinary text files you can edit in any text editor, then puts your edits
+back into a copy of the disc.
+
+**Step by step.**
+
+1. In the app, open **Export the game text to edit**, pick your disc image
+   and an empty folder.
+2. Open the files in a text editor (one that saves UTF-8, the ordinary text
+   encoding). To find a line, search the folder for a few of its words.
+   Change only the text lines; leave the `### KEY` lines and the `#`
+   comments as they are.
+3. Open **Put edited text back**, give it the disc and the folder, and an
+   output file.
+4. If you also edit the program's own messages, do that last
+   ([Executable strings](#executable-strings-exe-export--exe-import)).
+
+From a terminal:
+
+```sh
+python cli.py text-export --iso "Disc 1.iso" --out text/
+python cli.py text-import --iso "Disc 1.iso" --text text/ --out modded.iso
+```
+
+The first line writes the text tree. The second puts your edited tree into
+`modded.iso`.
+
+**Good to know, in plain words.**
+
+* If anything in your edit is wrong, the whole import is refused and
+  nothing is written. The message says which line and why.
+* Each kind of text has its own room on the disc and in the game's memory.
+  Dialogue can grow a little; menus and the battle database can grow within
+  their file; some things (subtitles, the save title, quest fields) must
+  stay within limits the kit checks for you. The details are below.
+* The text from Disc 1 also fits Disc 2 of the same region, so you can
+  import the same folder into both discs.
+* Only letters the game's font has can be typed. For other alphabets see
+  [ALPHABETS.md](ALPHABETS.md).
+
+**The details.**
 
 Banks are rebuilt whole, so lines may grow or shrink inside the bank's slot;
 an import with any problem is refused as a whole and nothing is written.
@@ -559,7 +748,7 @@ Why these limits, and how sure they are:
 * **Subtitles**: see "Subtitle limit" below, and the notes under it.
 * **Battle banners** are bank strings: the name of an enemy's skill or action,
   which a battle shows in a box (`$zoom13;Medica`). See
-  "Battle banners" below.
+  [Battle banners](#battle-banners) above.
 * **Japanese leftovers.** 127 Shift-JIS strings in 64 USA banks and 20
   EUC-JP strings in 10 (`sc1270`, `sc3180`, `sc3200`, `sc4620`, `sc4640`,
   `sc4670`, `sc4690`, `sc4700`, `sc4720`, `sc6110`) are the developers' test
@@ -577,10 +766,34 @@ all of them into LF), and `⟦XX⟧` is a raw byte.
 
 ## Executable strings: `exe-export` / `exe-import`
 
+A few messages are written into the game's program itself rather than into
+its text files: `Saving...`, some shop and status words, the disc-change
+prompts and the memory-card prompts. These commands let you edit them. Each
+message must fit in the space the original had, because nothing in the
+program can be moved.
+
+**Step by step.**
+
+1. Do all your other text edits first.
+2. In the app, open **Export the text inside the game program**. Each
+   message comes with its byte limit (`max N bytes`).
+3. Edit only the messages you recognise. Leave the `⟦XX⟧` codes where they
+   are; they tell the game how to draw the line.
+4. Open **Put program text back (do this last)** with the disc from your
+   other edits.
+
+From a terminal:
+
 ```sh
 python cli.py exe-export --iso "Disc 1.iso" --out exe/
 python cli.py exe-import --iso "Disc 1.iso" --text exe/ --out modded.iso [--retail "Disc 1.iso"]
 ```
+
+The first line writes the program's messages as text. The second puts your
+edits back. `--retail` is for a second round on a disc that already went
+through `exe-import` (see "Run it last" below).
+
+**The details.**
 
 Most of Episode II's interface words are in the menus and the battle
 database, which `text-export` writes. A few displayed strings are still C
@@ -817,6 +1030,10 @@ font like dialogue, is read from code.
 
 ## What is covered: `text-coverage`
 
+This command answers "where does the game show text, and can the kit change
+it?". It counts every place from your own discs and writes nothing. In the
+app it is **Report where the game shows text**, under "For developers".
+
 ```sh
 python cli.py text-coverage --iso "Disc 1.iso" --iso "Disc 2.iso" [--verify] [--tsv coverage.tsv]
 ```
@@ -943,6 +1160,12 @@ byte longer must fit and come back from the next export).
 
 ## Any file: `patch`
 
+This puts a file of your own in place of any file on the disc, for example
+a rebuilt font or an edited subtitle file. In the app: **Replace a file on
+the disc**, with one line per file: the data area (`chain0`, `chain1`,
+`chain2`), the in-game path, then your file. `--grow` lets the file be
+bigger than the original by moving it to the end of the disc.
+
 ```sh
 python cli.py patch --iso "Disc 1.iso" --out t.iso --set 'chain1:movie\en\s010100.txt=my.txt' [--grow]
 ```
@@ -954,6 +1177,10 @@ story movie is `movie\s010100.sfd` (the news report), its subtitles
 `movie\en\s010100.txt` (in chain 1, so `chain1:`).
 
 ## Checked in the running game (PCSX2 2.9, 2026-11-05)
+
+What was tried in the emulator, and what happened. The most important point
+for translators: movie subtitles must stay close to the length of the
+original lines (see "Subtitle limit").
 
 * **Title menu recolour** (`--xtx yajima\titleobj.xtx`, ARX recompressed):
   NEW GAME / CONTINUE drawn pink on the title screen.

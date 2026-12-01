@@ -94,7 +94,7 @@ VOICE_NATIVES = {"bat.streamPlay": "battle voice", "runtime.adxplay": "voice", "
 
 _CODE_RE = re.compile(r"\$[a-z]+[0-9A-Fa-f,]*;")
 _RUBY_RE = re.compile(r"\[([^\[\]/]+)/[^\[\]]*\]")
-_SPEAKER_RE = re.compile(r"^\[([^\[\]]{1,32})\](.*)$", re.S)
+_SPEAKER_RE = re.compile(r"^\[([^\[\]]{1,64})\](.*)$", re.S)   # txfam_txt.SPEAKER_MAX: "[Mass-Produced 100-Series Observational Unit]" is 43
 _TIME_RE = re.compile(r"^(\d+):(\d\d):(\d\d)$")
 
 
@@ -844,6 +844,11 @@ def self_test() -> int:
         nonlocal ok
         print(("ok    " if cond else "FAIL  ") + msg)
         ok &= bool(cond)
+
+    check(split_speaker("[Mass-Produced 100-Series Observational Unit]Halt.")
+          == ("Mass-Produced 100-Series Observational Unit", "Halt.")
+          and split_speaker("[" + "x" * 80 + "]Hi")[0] == "",
+          "a 43-character speaker tag splits off (txfam_txt.SPEAKER_MAX); an 80-character bracket run does not")
 
     # subtitles: times, clears, codes, ruby, relative frames, end
     sub = ("; comment\n00:00:00\t$ay390;$xx0,22;\n00:01:15\tHello [世界/せかい]\\nthere\n"

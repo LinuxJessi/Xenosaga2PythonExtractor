@@ -1,5 +1,76 @@
 # Models: `.pxy` meshes and `.xhr` skeletons
 
+This page explains how the game's 3D models are built and how the kit reads
+them. If you only want to open the models in Blender, start with
+[BLENDER.md](BLENDER.md); this page is the background.
+
+## In short
+
+* Every model on the disc comes as up to three files with the same name:
+  * a **`.pxy`** file: the mesh, meaning the shape made of triangles, plus
+    how the pictures are laid onto it;
+  * a **`.txy`** file: the textures, the painted pictures wrapped around the
+    model;
+  * a **`.xhr`** file: the skeleton that makes the model posable.
+* The kit reads all three and writes one `.glb` file (a 3D model file that
+  Blender and most 3D apps open) per model.
+* Every one of the 944 models on USA Disc 1 is read without a surprise, and
+  943 pass every check the kit runs on them. The one that does not
+  (`mobj241`, a map object) is still written.
+* The motion clips that make the models move have a page of their own:
+  [MOTION.md](MOTION.md).
+
+## How the kit knows
+
+Nobody wrote down how these files work, so every fact on this page was
+worked out and then checked. The page says how each fact was checked, in one
+of three ways:
+
+* **code**: read from the game's own program, the part that draws models;
+* **number**: tested over all the model files on the disc, with a count of
+  how many agree;
+* **image**: the result looked right when rendered in Blender. Only two
+  models were looked at this way (`shion00`, `mobj037`).
+
+## How a model is drawn, in plain words
+
+The PS2 has a small extra processor (the VU1) that turns a model's points
+into triangles on screen. The `.pxy` file is a list of small packets for
+that processor. Each packet holds up to 30 points, with their position,
+which way they face, where they sit on the texture, and which bones move
+them. A flag on a point says "start a new strip of triangles here". The kit
+follows the same rules the game's own VU1 program follows, which is how it
+knows the triangle count of every file matches the count written in the
+file's header.
+
+Textures are found by address. Each material packet says where on the PS2's
+video memory its picture would sit, and the kit finds the picture in the
+`.txy` file that lives at that address.
+
+The skeleton files store each bone as a position, two rotations and a scale,
+relative to its parent bone. They carry no bone names, so bones are numbered
+(`t00`, `t01`, ...).
+
+## Good to know / Limits
+
+* The game draws most faces from both sides, and about one triangle in
+  thirty is stored facing the wrong way. The kit therefore points each
+  triangle along its normal and makes materials double-sided.
+* For 15 skeletons (robots, some crowd characters, `bos022`) the rest pose
+  does not match the pose the mesh was made in. Those may look bent.
+* Which parts should be see-through is the kit's best guess, not read from
+  the game.
+* Not yet compared with the running game: whether models are mirrored, and
+  the exact colour scale.
+* Hair, coats and skirts are simulated by the game at run time; the kit does
+  not do that.
+* Much of the material data (shader settings, scrolling) is not decoded yet.
+  The full list is under [Open](#open).
+
+## Technical details
+
+### Sources and evidence
+
 What the kit knows about Episode II's model files, how each fact was
 established, and what is still open. Code: `vif.py` (strict VIF walker),
 `pxy.py` (mesh decoder, invariants, GLB export), `xhr.py` (skeleton),
@@ -19,7 +90,7 @@ Evidence is of three kinds and each statement below says which:
 Disc 1 (USA) has 944 `.pxy`, 564 `.xhr`, 943 `.txy`. Two `.pxy` are
 version 0.14, the rest 0.15.
 
-## Reproducing
+### Reproducing
 
 ```sh
 python cli.py dump --iso "Disc 1.iso" --out out/            # meshes, skeletons, textures side by side
@@ -32,7 +103,7 @@ python xhr.py out/dump/chain0/model/char/pc/shion00.xhr out/dump/chain0/model/ch
 python vuprog.py SLUS_208.92 vu/                            # prog0.bin .. prog4.bin for a VU disassembler
 ```
 
-## The VIF stream
+### The VIF stream
 
 **Framing (number + code).** The geometry is a raw VIF1 command stream,
 no DMA tags in the file. The draw list cuts it into *draws*
@@ -74,7 +145,7 @@ material batches (1), 574,835 + 50,256 mesh batches (0 and 3).
 GIF packet they build at TOP + 183, which is why a mesh batch holds at
 most 30 vertices (1 + 6 * 30 = 181; largest seen: 30).
 
-## The microprogram
+### The microprogram
 
 **Which program (code).** `FUN_001cf468`/`FUN_001cf520` upload one of five
 VU1 programs, chosen per model instance, and `FUN_001ccae8` returns its
@@ -159,7 +230,7 @@ register numbers the program fills in from a template the EE uploads to
 TEX0, row 4 CLAMP. The rest of the batch (17 to 97 rows) carries colours,
 SW/TW again and shader parameters; **not decoded**.
 
-## Texture coordinates and textures
+### Texture coordinates and textures
 
 **(number)** TEX0 of every textured material batch declares a 1024-wide
 page (TBW 16, 1024 x 512 for PSMT8, 1024 x 1024 for PSMT4; 854 batches use
@@ -183,7 +254,7 @@ of 8,916,223 textured vertices 30.4 % lie in [0, 1], 92.9 % in [-1, 1],
 99.8 % in [-8, 8]; the largest magnitude is 11,175 (two batches of
 `mobj037`, unexplained).
 
-## Header and tables
+### Header and tables
 
 All offsets from the file start, little endian. "number" facts were
 checked on all 944 files unless a count is given.
@@ -247,7 +318,7 @@ sits under a non-identity node matrix.
 record is tied to the material batches of the stream is **unknown**; the
 exporter does not use this table.
 
-## Triangles
+### Triangles
 
 **(code + number)** From the restart rule above: within a batch, triangle
 (k-2, k-1, k) is drawn for every k >= 2 unless vertex k or k-1 is flagged.
@@ -269,7 +340,7 @@ to face along its vertex normals and marks materials double-sided. Whether
 the cull modes 1 and 2 map to this rule with opposite signs was not
 established.
 
-## Skeleton (`.xhr`)
+### Skeleton (`.xhr`)
 
 Layout: see the docstring of `xhr.py`. Evidence:
 
@@ -311,7 +382,7 @@ is read back and skinned the glTF way in its rest pose
 (`sum w * jointWorld * inverseBind * p`); the worst difference from the
 stored positions over 563 files is 1.14e-06 (model units, metres).
 
-## Sweep
+### Sweep
 
 `models_sweep.py out/dump --glb` (Disc 1, 944 files):
 
@@ -349,7 +420,7 @@ allowed to miss); strips face one way (10 % allowed to miss); no skinned
 batch in a file flagged unskinned or under a moved node; every textured
 material batch finds a `.txy` entry at its address with its size.
 
-## What is verified how
+### What is verified how
 
 | | by code | by number | by image |
 |---|---|---|---|
@@ -362,7 +433,7 @@ material batch finds a `.txy` entry at its address with its size.
 | colour scale (128 = 1.0), alpha modes | no | no | 2 models |
 | handedness of the coordinate system | no | no | text on textures not checked |
 
-## Open
+### Open
 
 * Material batches beyond TEX0/CLAMP (shader parameters, scroll, the 43-
   to 97-row variants); what the shader ids 0-10 mean.

@@ -58,7 +58,33 @@ strings, subtitle lines) takes a single-byte code first; a glyph that would
 be the first byte of a battle section's first string may only take a single
 byte A1-FE or a pair (``smallfiles.batdat_raw_strings`` finds a text section
 by that byte); every other glyph follows ``prefer``. Ink wider than 18 px can
-only go to the fixed tier.
+only go to the fixed tier (19 px with one tight side, 20 with two).
+
+Room for large alphabets (``UNLOCKS``, 2026-11-28). The 246 cells above hold an
+alphabet or a syllabary, not Korean, Chinese or Japanese. The USA font files
+still carry the Japanese kanji cells (1024-3988), and two patches of the
+executable (font.py ``UNLOCK_SITES``; ``apply_patches`` checks every retail word
+first) make them reachable: ``Tiers`` of an ``Addressing.unlocked(mode)`` then
+has a fourth tier,
+
+    kanji   B0A1..BAF4 (unlock "kanji")    cells 1024-2047   20 px cell, advance 19
+            B0A1..CFFE (unlock "kanji2")   cells 1024-4031
+
+and no single tier: under an unlock every glyph has a two-byte code (the cells
+of the lone bytes are reached through A4 E1-FF and A5 A1-FE), because the
+menu's message line reads every byte from 0x80 up together with the byte after
+it. Capacity on USA Disc 1 (``capacity``): 246 as the executable is, 1,271 with
+"kanji", 3,255 with "kanji2". ``allocate(mono=True)`` is for full-width scripts
+(Chinese characters, kana, Hangul): every glyph is centred in a 19 px cell and
+advances 19 whatever tier it lands in, as the Japanese build draws its kana and
+kanji, so a line looks the same however many letters a project has.
+
+Tight sides (``--tight``): the print function draws a proportional image from
+column left - 1 to right + 1, so a glyph whose ink sits at left..right has a
+blank column each side and two joined letters show a 2 px gap. A slot with
+``"tight": "l"``, ``"r"`` or ``"lr"`` has its ink on the drawn edge on those
+sides; ``langpack`` gives a side only where the font itself joins the two
+glyphs, so letters that never join keep their gap.
 
 Applying (``GlyphSet.apply``): a proportional glyph's ink goes into the image
 at cell + 576 at columns left..right, its metric pair is set, and a centred
@@ -71,7 +97,8 @@ every code back through ``Addressing.glyph`` and ``Measurer``.
     {"format": 1, "build": "us", "exe_sha256": "...", "source": "...",
      "addressing": {"ascii": [96 codes], "sys_widths": [96 widths]},
      "reserved": [cells],
-     "slots": {key: {"tier": "pair", "cell": 228, "bytes": "A4C5", "left": 3, "right": 12}},
+     "slots": {key: {"tier": "pair", "cell": 228, "bytes": "A4C5", "left": 3, "right": 12,
+                     "tight": "l"}},          (tight: optional, "l" / "r" / "lr")
      "bitmaps": {key: [24 strings of 20 digits 0-3]},
      "advances": {key: px}}
 
@@ -88,7 +115,7 @@ import os
 import sys
 from collections import Counter
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Dict, Iterable, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -96,8 +123,12 @@ import font as fontmod                                          # noqa: E402
 from font import CELL_H, CELL_W, FIXED_ADVANCE, Font, PROP_CELL_SHIFT   # noqa: E402
 
 SINGLE, PAIR, FIXED = "single", "pair", "fixed"
-TIERS = (SINGLE, PAIR, FIXED)
+KANJI = "kanji"                 # the kanji rows B0A1-CFFE: only under an executable unlock (font.UNLOCK_SITES)
+TIERS = (SINGLE, PAIR, FIXED)   # the retail executable's tiers
+ALL_TIERS = TIERS + (KANJI,)
+WIDE_TIERS = (FIXED, KANJI)     # drawn as the cell itself, advance 19
 PAIR_LEAD, FIXED_LEAD = 0xA4, 0xAD
+MONO_LEFT, MONO_RIGHT = 1, 17   # a full-width glyph in a proportional cell: drawn columns 0-18, advance 19
 MAX_RIGHT = 18                  # the image is drawn from left - 1 to right + 1; keep right + 1 inside the cell
 MAX_PROP_INK = MAX_RIGHT        # ink columns 1..18
 PREFER = {SINGLE: (SINGLE, PAIR, FIXED), PAIR: (PAIR, SINGLE, FIXED), FIXED: (FIXED, PAIR, SINGLE)}
@@ -108,11 +139,203 @@ class GlyphError(ValueError):
     pass
 
 
+def tight_sides(spec) -> Tuple[int, int]:
+    """(left, right) of a tight setting, each 0 or 1. A slot stores ``"l"``, ``"r"``
+    or ``"lr"``: the sides where the glyph joins its neighbour, so its ink runs to
+    the drawn edge there. ``True`` (glyphsets made before 2026-11-27) is both sides.
+    A (left, right) pair passes through."""
+    if spec is True:
+        return 1, 1
+    if not spec:
+        return 0, 0
+    if isinstance(spec, tuple):
+        return int(bool(spec[0])), int(bool(spec[1]))
+    return int("l" in spec), int("r" in spec)
+
+
+def sides_text(lt: int, rt: int) -> str:
+    return ("l" if lt else "") + ("r" if rt else "")
+
+
+def prop_ink_limit(sides: Tuple[int, int] = (0, 0)) -> int:
+    """The widest ink a proportional cell holds: 18 columns, one more for each tight side."""
+    return MAX_PROP_INK + sides[0] + sides[1]
+
+
 def battle_first_ok(code: bytes) -> bool:
     """May ``code`` be the first bytes of a battle section's first string?
     ``smallfiles.batdat_raw_strings`` takes a section as text only when that byte
     is 0x20-0x7E or 0xA1-0xFE."""
     return 0x20 <= code[0] < 0x7F or 0xA1 <= code[0] <= 0xFE
+
+
+# --- executable unlocks: room for large alphabets ---------------------------------
+#
+# The patches themselves (what they change and why) are in font.py (UNLOCK_SITES).
+# "kanji" opens the pair gate: 1,024 more cells (B0A1-BAF4 = cells 1024-2047).
+# "kanji2" also uploads and draws the font's second texture block: 3,008 more
+# (B0A1-CFFE = cells 1024-4031). ``txtarget.scan_fitting`` asks for them only when
+# a project's letters do not fit the retail executable's cells.
+
+UNLOCK_MODES = fontmod.UNLOCK_MODES
+
+
+class Patch(NamedTuple):
+    va: int
+    old: bytes
+    new: bytes
+    what: str
+
+
+UNLOCKS: Dict[str, Tuple[Patch, ...]] = {}
+for _part, _va, _old, _new, _what in fontmod.UNLOCK_SITES:
+    UNLOCKS[_part] = UNLOCKS.get(_part, ()) + (Patch(_va, _old, _new, _what),)
+
+
+def unlock_patches(mode: str) -> List[Patch]:
+    if mode not in UNLOCK_MODES:
+        raise GlyphError(f"unknown unlock {mode!r}; one of {', '.join(UNLOCK_MODES)}")
+    return [p for part in UNLOCK_MODES[mode] for p in UNLOCKS[part]]
+
+
+def apply_patches(exe: bytes, patches: Sequence[Patch]) -> Tuple[bytes, List[str]]:
+    """``exe`` with every patch applied. Each site must hold its retail bytes (or
+    already its new bytes: reported, not rewritten); anything else refuses the
+    whole set before a byte is changed."""
+    import region
+    out = bytearray(exe)
+    report, todo = [], []
+    for p in patches:
+        try:
+            cur = region.read_va(exe, p.va, len(p.old))
+        except region.ElfError as e:
+            raise GlyphError(f"{p.va:#x} ({p.what}): {e}: not the executable this patch was made for")
+        if cur == p.new:
+            report.append(f"{p.va:#x} already patched ({p.what})")
+        elif cur == p.old:
+            todo.append(p)
+        else:
+            bad = next(i for i in range(0, len(cur), 4) if cur[i:i + 4] != p.old[i:i + 4])
+            raise GlyphError(f"{p.va + bad:#x}: expected {p.old[bad:bad + 4].hex()} ({p.what}), found "
+                             f"{cur[bad:bad + 4].hex()}: not the executable this patch was made for")
+    for p in todo:
+        o = region.va_to_offset(exe, p.va, len(p.new))
+        out[o:o + len(p.new)] = p.new
+        report.append(f"{p.va:#x} {len(p.new) // 4} words ({p.what})")
+    return bytes(out), report
+
+
+def unlocked_addressing(adr: "fontmod.Addressing", mode: str) -> "fontmod.Addressing":
+    """The addressing the USA executable has after ``mode`` (no executable needed)."""
+    try:
+        return adr.unlocked(mode)
+    except fontmod.FontError as e:
+        raise GlyphError(str(e))
+
+
+def applied_unlock(exe: bytes) -> str:
+    """Which unlock an executable carries: "none", "kanji" or "kanji2"."""
+    try:
+        return fontmod.unlock_of(exe)
+    except fontmod.FontError as e:
+        raise GlyphError(str(e))
+
+
+def unlock_exe(iso_path, mode: str) -> Tuple[str, bytes, List[str]]:
+    """(name, patched bytes, report) of the boot executable of a USA image after
+    ``mode``. Reads only; ``repack.patch_fs_file`` writes the bytes into a COPY."""
+    import region
+    from iso9660 import IsoImage
+    iso = IsoImage(str(iso_path))
+    try:
+        prof = region.require_known(iso, "the large-alphabet patch")
+        if prof.name != "us":
+            raise GlyphError(f"{iso_path}: the {prof.name} executable needs no unlock (its gate reads every pair)")
+        name, exe = region.executable(iso)
+    except (region.UnknownBuild, region.ElfError) as e:
+        raise GlyphError(str(e))
+    finally:
+        iso.close()
+    new, report = apply_patches(exe, unlock_patches(mode))
+    return name, new, report
+
+
+def capacity(adr: "fontmod.Addressing", reserved: Optional[Dict[int, str]] = None) -> Dict[str, int]:
+    """{unlock mode: cells a new glyph can take} for a retail USA addressing and reserve."""
+    base = adr.unlocked("none")
+    return {mode: sum(len(Tiers(base.unlocked(mode), reserved).cells(t)) for t in ALL_TIERS)
+            for mode in UNLOCK_MODES}
+
+
+_CONFLICTS: Dict[tuple, Tuple[int, List[str]]] = {}
+
+
+def unlock_conflicts(iso_path: str, adr: "fontmod.Addressing", limit: int = 8) -> Tuple[int, List[str]]:
+    """(count, examples) of the visible retail strings of a disc that the unlocked
+    gate reads differently from the retail one: a lone byte A5 or B0-CF standing
+    in front of a byte A1-FE (the same strings ``retail_reserve`` reads). Such a
+    line would draw a kanji-row cell where it drew two Latin-1 letters. USA Disc 1
+    has none (measured 2026-11-28)."""
+    import sbl
+    import smallfiles
+    from iso9660 import IsoImage
+    from textpack import _objects, txd_parse
+
+    retail = adr.unlocked("none")
+    try:
+        stt = os.stat(iso_path)
+        key = (os.path.abspath(str(iso_path)), stt.st_size, stt.st_mtime_ns, limit)
+    except OSError:
+        key = None
+    if key in _CONFLICTS:
+        return _CONFLICTS[key][0], list(_CONFLICTS[key][1])
+    n, examples = 0, []
+    iso = IsoImage(iso_path)
+    try:
+        for chain, e, kind, stored, data, alloc, sizes in _objects(iso):
+            try:
+                if kind.name == "bank":
+                    strs = sbl.parse(data)
+                elif kind.name == "menu":
+                    strs = txd_parse(data)[0]
+                elif kind.name == "battle":
+                    strs = [r[2] for r in smallfiles.batdat_raw_strings(data)]
+                elif kind.name == "subtitle":
+                    strs = [ln for ln in data.split(b"\n") if not ln.startswith(b";")]
+                else:
+                    continue
+            except Exception:                          # an object the kit cannot read is not text
+                continue
+            for s in strs:
+                s = bytes(s)
+                if not visible_retail(s) or not gate_changes(retail, s):
+                    continue
+                n += 1
+                if len(examples) < limit:
+                    examples.append(f"{kind.name} {e.path}: {s[:40]!r}")
+    finally:
+        iso.close()
+    if key:
+        _CONFLICTS[key] = (n, list(examples))
+    return n, examples
+
+
+def gate_changes(retail: "fontmod.Addressing", s: bytes) -> bool:
+    """Does the unlocked gate read ``s`` differently from the retail gate?"""
+    i, n = 0, len(s)
+    while i < n:
+        b = s[i]
+        if b < 0x80:
+            i += 1
+            continue
+        nxt = s[i + 1] if i + 1 < n else 0
+        if retail.two_byte(b, nxt):
+            i += 2
+            continue
+        if fontmod.us_two_byte(b, nxt, True):
+            return True
+        i += 1
+    return False
 
 
 # --- tiers --------------------------------------------------------------------
@@ -155,23 +378,41 @@ class Tiers:
         if reserved:
             for c, why in reserved.items():
                 self.reserved.setdefault(c, why)
+        self.unlock = getattr(adr, "unlock", "none")
+        self.tiers = ALL_TIERS if self.unlock != "none" else TIERS
         codes: Dict[int, List[bytes]] = {}
         images = range(PROP_CELL_SHIFT, PROP_CELL_SHIFT + adr.prop_cells)
-        for b in range(0x80, 0x100):                      # single bytes
+        # Unlocked: no lone bytes. The menu's message line (FUN_00227f38 copies it, FUN_00227aa8
+        # draws it a character at a time) takes EVERY byte from 0x80 up together with the byte
+        # after it, as the Japanese build does; the USA developers gave it no gate. A lone-byte
+        # glyph in front of a two-byte code splits that code there (seen in PCSX2, 2026-11-28:
+        # 8F C6C3 drew as 8F, C6, C3). With two bytes for every glyph the pairs stay in step:
+        # the lone bytes' cells are reached through A4 E1-FF (cells 256-286) and A5 (288-381).
+        for b in range(0x80, 0x100) if self.unlock == "none" else ():      # single bytes
             if b in self.leads:
                 continue
             g = adr.glyph(bytes((b, 0x20)), 0, han=True)
             if g.length == 1 and g.cell is not None and adr.metric_slot(g.cell) is not None:
                 codes.setdefault(g.cell, []).append(bytes((b,)))
+        # unlocked: A5 pairs give the Latin-1 cells whose own byte became a lead a two-byte code
+        prop_leads = (PAIR_LEAD,) if self.unlock == "none" else (PAIR_LEAD, fontmod.LATIN1_ALT_LEAD)
         for t in range(0x80, 0x100):                      # A4 pairs (proportional) and AD pairs (fixed)
-            for lead in (PAIR_LEAD, FIXED_LEAD):
+            for lead in prop_leads + (FIXED_LEAD,):
                 code = bytes((lead, t))
                 g = adr.glyph(code + b"\x00", 0, han=True)
                 if g.length != 2 or g.cell is None or not adr.reachable(g.cell):
                     continue
                 prop = adr.metric_slot(g.cell) is not None
-                if lead == PAIR_LEAD and prop or lead == FIXED_LEAD and not prop and g.cell not in images:
+                if lead in prop_leads and prop or lead == FIXED_LEAD and not prop and g.cell not in images:
                     codes.setdefault(g.cell, []).append(code)
+        if self.unlock != "none":                         # the kanji rows: one EUC code a cell
+            for lead in range(0xB0, 0xD0):
+                for t in range(0xA1, 0xFF):
+                    code = bytes((lead, t))
+                    g = adr.glyph(code + b"\x00", 0, han=True)
+                    if g.length == 2 and g.cell is not None and adr.reachable(g.cell) \
+                            and fontmod.KANJI_FIRST <= g.cell < fontmod.KANJI_END:
+                        codes.setdefault(g.cell, []).append(code)
         self.all_codes = {c: sorted(v, key=len) for c, v in codes.items()}
 
     def code(self, cell: int) -> bytes:
@@ -181,6 +422,8 @@ class Tiers:
         code = self.code(cell)
         if len(code) == 1:
             return SINGLE
+        if cell >= fontmod.KANJI_FIRST:
+            return KANJI
         return PAIR if self.adr.metric_slot(cell) is not None else FIXED
 
     def cells(self, tier: str, include_reserved: bool = False) -> List[int]:
@@ -191,7 +434,7 @@ class Tiers:
         """tier -> (used, free) among the cells not reserved."""
         used = set(used)
         out = {}
-        for t in TIERS:
+        for t in self.tiers:
             cs = self.cells(t)
             out[t] = (sum(1 for c in cs if c in used), sum(1 for c in cs if c not in used))
         return out
@@ -301,6 +544,43 @@ def centred(bm: Bitmap) -> Bitmap:
     return shift_x(bm, (CELL_W - (b[1] - b[0] + 1)) // 2 - b[0])
 
 
+WIDE_DRAWN = 19                 # a fixed-width cell is drawn as columns 0-18 and advances 19
+
+
+def wide_image(bm: Bitmap, tight=None, rows=None) -> Bitmap:
+    """The image of a glyph in a fixed-width cell (``WIDE_TIERS``): centred. Such a
+    cell has no width of its own (the printer draws columns 0-18 and advances 19
+    whatever the cell holds), so a narrow joining letter would stand apart from its
+    neighbours. On a side where the glyph joins (``tight``: "l", "r", "lr"), its
+    joining stroke is therefore drawn on to the edge of the drawn area, as a
+    kashida lengthens an Arabic join, and the headline of Devanagari runs through.
+    ``rows`` = [left rows, right rows]: the bitmap rows of the join as the shaper
+    measured them (``langpack.HBShaper.join_rows``); only ink the glyph has in its
+    outermost column on those rows is drawn on, so a stem at the edge is not smeared.
+    When none of those rows has ink there, the rows next to them are taken, and
+    without ``rows`` every row of the outermost column."""
+    img = centred(bm)
+    lt, rt = tight_sides(tight)
+    b = ink_bounds(img)
+    if b is None or not (lt or rt):
+        return img
+    out = [list(row) for row in img]
+    for side, on, col, span in ((0, lt, b[0], range(0, b[0])), (1, rt, b[1], range(b[1] + 1, WIDE_DRAWN))):
+        if not on or not span:
+            continue
+        edge = [y for y in range(CELL_H) if img[y][col]]
+        want = set(rows[side]) if rows and rows[side] else None
+        if want is not None:
+            edge = ([y for y in edge if y in want]
+                    or [y for y in edge if y - 1 in want or y + 1 in want] or edge)
+        for y in edge:
+            inner = col + 1 if side == 0 else col - 1
+            v = max(img[y][col], img[y][inner] if 0 <= inner < CELL_W else 0)
+            for x in span:
+                out[y][x] = v
+    return out
+
+
 class Glyph:
     def __init__(self, key: str, bitmap: Bitmap, advance_hint: Optional[int] = None):
         self.key = key
@@ -327,9 +607,10 @@ class GlyphSet:
     def __init__(self, source: str = ""):
         self.source = source
         self.glyphs: Dict[str, Glyph] = {}
-        self.slots: Dict[str, dict] = {}     # key -> {tier, cell, bytes, left, right[, tight]}
+        self.slots: Dict[str, dict] = {}     # key -> {tier, cell, bytes, left, right[, tight "l"/"r"/"lr"]}
         self.reserved: List[int] = []
         self.exe_sha256 = ""
+        self.unlock = "none"                 # the executable unlock the slots were made for
         self.ascii: Tuple[int, ...] = ()
         self.sys_widths: Tuple[int, ...] = ()
 
@@ -340,21 +621,38 @@ class GlyphSet:
         """Record the build's ASCII and width tables so encode and preview need no disc."""
         self.ascii, self.sys_widths = tuple(adr.ascii), tuple(adr.sys_widths)
         self.exe_sha256 = exe_sha256 or self.exe_sha256
+        unlock = getattr(adr, "unlock", "none")
+        if self.slots and unlock != self.unlock:
+            raise GlyphError(f"this glyphset was made for unlock {self.unlock!r}, not {unlock!r}")
+        self.unlock = unlock
 
     def addressing(self) -> "fontmod.Addressing":
         if len(self.ascii) != 96:
             raise GlyphError("this glyphset holds no ASCII table (made without a disc?)")
-        return fontmod.Addressing("us", tuple(self.ascii), (), sys_widths=tuple(self.sys_widths), **fontmod._BUILDS["us"])
+        return fontmod.Addressing("us", tuple(self.ascii), (), sys_widths=tuple(self.sys_widths),
+                                  **fontmod._BUILDS["us"]).unlocked(self.unlock)
 
     def allocate(self, tiers: Tiers, order: Sequence[str], limited: Iterable[str] = (),
                  battle_first: Iterable[str] = (), prefer: str = SINGLE, prop_only: bool = False,
-                 tight: bool = False) -> None:
+                 tight=False, mono: bool = False, join_rows: Optional[dict] = None) -> None:
         """Give every key in ``order`` (most frequent first) a cell. ``limited`` keys
         appear in size-limited text and take a single-byte code first; ``battle_first``
         keys may only take a code whose first byte a battle section may start with.
-        Keys already placed keep their place. All refusals are collected and raised
-        together."""
+        ``tight`` is False, True (every glyph, both sides) or {key: sides} with sides
+        "l", "r" or "lr" (``tight_sides``): the sides where a glyph joins its
+        neighbour (``langpack.HBShaper.joins``). ``mono``: a full-width script (Chinese
+        characters, kana, Hangul): every glyph is drawn centred in a 19 px cell
+        whatever tier it lands in (a proportional cell gets the pair (1, 17), which
+        draws columns 0-18 and advances 19, exactly as a fixed cell does), so a line
+        looks the same however many letters the project has. Under an executable
+        unlock the kanji tier comes last. Keys already placed keep their place.
+        All refusals are collected and raised together."""
         limited, battle_first = set(limited), set(battle_first)
+
+        def sides(k):
+            if isinstance(tight, dict):
+                return tight_sides(tight.get(k))
+            return tight_sides(bool(tight))
         if prefer not in PREFER:
             raise GlyphError(f"prefer must be one of {', '.join(PREFER)}")
         used = {s["cell"] for s in self.slots.values()}
@@ -364,29 +662,36 @@ class GlyphSet:
                              f"({tiers.reserved[clash[0]]}); use --reclaim or start a new glyphset")
         font_rank = getattr(tiers, "rank", None) or (lambda c: 0)
         free = {t: sorted((c for c in tiers.cells(t) if c not in used), key=lambda c: (font_rank(c), c))
-                for t in TIERS}
+                for t in ALL_TIERS}
+        kanji = [KANJI] if KANJI in tiers.tiers else []
         new = [k for k in order if k not in self.slots]
         for k in new:
             if k not in self.glyphs:
                 raise GlyphError(f"no bitmap for key {k!r}")
 
+        def too_wide(k):
+            return not mono and self.glyphs[k].ink_width > prop_ink_limit(sides(k))
+
         def rank(k):
-            g = self.glyphs[k]
-            return (0 if k in battle_first else 1 if g.ink_width > MAX_PROP_INK else 2 if k in limited else 3)
+            return (0 if k in battle_first else 1 if too_wide(k) else 2 if k in limited else 3)
         refused = []
+        full = 0
         for k in [k for r in range(4) for k in new if rank(k) == r]:
             g = self.glyphs[k]
-            if g.ink_width > MAX_PROP_INK:
+            if too_wide(k):
                 if prop_only:
-                    refused.append(f"{k}: ink {g.ink_width} px wide, the proportional tiers hold 18 (--prop-only)")
+                    refused.append(f"{k}: ink {g.ink_width} px wide, the proportional tiers hold "
+                                   f"{prop_ink_limit(sides(k))} (--prop-only)")
                     continue
-                want = [FIXED]
+                want = [FIXED] + kanji
             else:
                 want = list(PREFER[prefer])
                 if k in limited:
                     want = [SINGLE] + [t for t in want if t != SINGLE]
                 if prop_only:
                     want = [t for t in want if t != FIXED]
+                else:
+                    want += kanji
             cell = None
             for t in want:
                 pool = free[t]
@@ -400,43 +705,59 @@ class GlyphSet:
                     break
             if cell is None:
                 refused.append(f"{k}: no free cell in tier(s) {', '.join(want)}")
+                full += 1
                 continue
             tier = tiers.tier_of(cell)
             slot = {"tier": tier, "cell": cell, "bytes": tiers.code(cell).hex().upper()}
-            if tier == FIXED:
+            if tier in WIDE_TIERS:
                 slot.update(left=0, right=FIXED_ADVANCE)
+                t = sides_text(*sides(k)) if not mono else ""
+                if t:                   # a joining glyph in a fixed-width cell: wide_image
+                    slot["tight"] = t
+                    if join_rows and k in join_rows:
+                        slot["rows"] = [list(join_rows[k][0]), list(join_rows[k][1])]
+            elif mono:
+                slot.update(left=MONO_LEFT, right=MONO_RIGHT, mono=True)
             else:
-                left, right, t = self._prop_metrics(g, tight)
+                left, right, t = self._prop_metrics(g, sides(k))
                 slot.update(left=left, right=right)
                 if t:
-                    slot["tight"] = True
+                    slot["tight"] = t
             self.slots[k] = slot
         if refused:
-            raise GlyphError(f"{len(refused)} glyph(s) got no cell: " + "; ".join(refused[:12])
-                             + (" ..." if len(refused) > 12 else ""))
+            # "out of font cells" is what txtarget.scan_fitting looks for before it opens the kanji rows
+            raise GlyphError(("out of font cells: " if full else "") + f"{len(refused)} glyph(s) got no cell: "
+                             + "; ".join(refused[:12]) + (" ..." if len(refused) > 12 else ""))
 
     @staticmethod
-    def _prop_metrics(g: Glyph, tight: bool = False) -> Tuple[int, int, bool]:
-        """(left, right, tight) of a proportional glyph. The engine reads a left of 0 as
-        "no width", so left is at least 1; the image is drawn from left - 1 to right + 1,
-        so right is at most 18. Normally the ink sits at left..right, as in every retail
-        pair (advance = ink + 2). ``tight`` puts the ink at left - 1..right + 1 instead
-        (advance = ink width, so joining letters touch); that edge reading is from the
-        code and has not been seen in the game."""
+    def _prop_metrics(g: Glyph, tight=False) -> Tuple[int, int, str]:
+        """(left, right, tight sides) of a proportional glyph. The engine reads a left
+        of 0 as "no width", so left is at least 1; the print function
+        (``FUN_00197bb8``) draws the image from column left - 1 to right + 1 and
+        advances right - left + 3, so right is at most 18. Normally the ink sits at
+        left..right, as in every retail pair: a blank column each side, 2 px between
+        two letters. A tight side (``tight_sides``: True = both) moves that edge of
+        the ink onto the drawn edge column, so a joining stroke meets its neighbour's
+        (the advance shrinks by one per tight side). The other side keeps its blank
+        column, so a letter that does not join (alef, dal, reh, waw, the comma) still
+        stands apart. Seen in PCSX2 on 2026-11-27: Arabic and N'Ko drawn joined."""
         if g.bounds is None:
             adv = g.advance_hint if g.advance_hint else 6
             right = max(1, min(MAX_RIGHT, adv - 2))
-            return 1, right, False
+            return 1, right, ""
         w = g.ink_width
-        if tight and w >= 3:
-            s = max(0, min(g.bounds[0], CELL_W - w))
-            return s + 1, s + w - 2, True
-        left = max(1, min(g.bounds[0], MAX_RIGHT - w + 1))
-        return left, left + w - 1, False
+        lt, rt = tight_sides(tight)
+        if lt and rt and w < 3:
+            rt = 0                      # right >= left needs ink of 1 + tight sides columns
+        if (lt or rt) and w < 2:
+            lt = rt = 0
+        # ink at columns s..s+w-1; left = s + lt, right = s + w - 1 - rt; 1 <= left, right <= 18
+        s = max(1 - lt, min(g.bounds[0], MAX_RIGHT + 1 - w + rt))
+        return s + lt, s + w - 1 - rt, sides_text(lt, rt)
 
     def advance(self, key: str, prop_pad: int = 3) -> int:
         s = self.slots[key]
-        return FIXED_ADVANCE if s["tier"] == FIXED else s["right"] - s["left"] + prop_pad
+        return FIXED_ADVANCE if s["tier"] in WIDE_TIERS else s["right"] - s["left"] + prop_pad
 
     def code_bytes(self, key: str) -> bytes:
         return bytes.fromhex(self.slots[key]["bytes"])
@@ -450,10 +771,15 @@ class GlyphSet:
             g = self.glyphs[key]
             bm = g.bitmap
             cell = s["cell"]
-            if s["tier"] == FIXED:
+            if s["tier"] in WIDE_TIERS:
+                font.set_cell(cell, wide_image(bm, s.get("tight"), s.get("rows")))
+                continue
+            if s.get("mono"):               # a full-width glyph: the same centred image, drawn 0-18
+                font.set_cell(cell + PROP_CELL_SHIFT, centred(bm))
+                font.set_metrics(cell, s["left"], s["right"])
                 font.set_cell(cell, centred(bm))
                 continue
-            x = s["left"] - 1 if s.get("tight") else s["left"]
+            x = s["left"] - tight_sides(s.get("tight"))[0]
             image = shift_x(bm, x - g.bounds[0]) if g.bounds else blank()
             font.set_cell(cell + PROP_CELL_SHIFT, image)
             font.set_metrics(cell, s["left"], s["right"])
@@ -470,7 +796,9 @@ class GlyphSet:
             if g.length != len(code) or g.cell != s["cell"]:
                 bad.append(f"{key}: {s['bytes']} reads as {g.length} byte(s), cell {g.cell}, not cell {s['cell']}")
                 continue
-            prop = s["tier"] != FIXED
+            prop = s["tier"] not in WIDE_TIERS
+            if not adr.reachable(s["cell"]):
+                bad.append(f"{key}: cell {s['cell']} is out of the draw call's reach (unlock {adr.unlock})")
             if (adr.metric_slot(s["cell"]) is not None) != prop:
                 bad.append(f"{key}: cell {s['cell']} is not drawn the way its tier {s['tier']} says")
             glyph = self.glyphs.get(key)
@@ -481,7 +809,8 @@ class GlyphSet:
                         bad.append(f"{key}: cell {c} ({'$prop1' if p else '$prop0'}) is blank")
                 if prop:
                     ib = font.ink_bounds(s["cell"] + PROP_CELL_SHIFT)
-                    lo, hi = (s["left"] - 1, s["right"] + 1) if s.get("tight") else (s["left"], s["right"])
+                    lt, rt = (1, 1) if s.get("mono") else tight_sides(s.get("tight"))
+                    lo, hi = s["left"] - lt, s["right"] + rt
                     if ib is None or ib[0] < lo or ib[1] > hi:
                         bad.append(f"{key}: the image's ink {ib} is outside columns {lo}..{hi}")
             if prop and font.metrics[s["cell"]] != (s["left"], s["right"]):
@@ -493,14 +822,17 @@ class GlyphSet:
 
     # persistence
     def to_json(self) -> str:
-        return json.dumps({
+        d = {
             "format": FORMAT, "build": "us", "exe_sha256": self.exe_sha256, "source": self.source,
             "addressing": {"ascii": list(self.ascii), "sys_widths": list(self.sys_widths)},
             "reserved": sorted(self.reserved),
             "slots": self.slots,
             "bitmaps": {k: ["".join(str(v) for v in row) for row in g.bitmap] for k, g in self.glyphs.items()},
             "advances": {k: g.advance_hint for k, g in self.glyphs.items() if g.advance_hint is not None},
-        }, ensure_ascii=False, indent=0, sort_keys=True)
+        }
+        if self.unlock != "none":            # absent = the retail executable (every glyphset before 2026-11-28)
+            d["unlock"] = self.unlock
+        return json.dumps(d, ensure_ascii=False, indent=0, sort_keys=True)
 
     @classmethod
     def from_json(cls, text: str) -> "GlyphSet":
@@ -510,6 +842,9 @@ class GlyphSet:
                              f"(format {d.get('format')}, build {d.get('build')})")
         gs = cls(d.get("source", ""))
         gs.exe_sha256 = d.get("exe_sha256", "")
+        gs.unlock = d.get("unlock", "none")
+        if gs.unlock not in UNLOCK_MODES:
+            raise GlyphError(f"glyphset made for an unlock this kit does not know ({gs.unlock!r})")
         ad = d.get("addressing", {})
         gs.ascii, gs.sys_widths = tuple(ad.get("ascii", ())), tuple(ad.get("sys_widths", ()))
         gs.reserved = list(d.get("reserved", []))
@@ -517,7 +852,7 @@ class GlyphSet:
         for k, rows in d.get("bitmaps", {}).items():
             gs.add(Glyph(k, [[int(ch) for ch in row] for row in rows], adv.get(k)))
         for k, v in d.get("slots", {}).items():
-            if v.get("tier") not in TIERS or k not in gs.glyphs:
+            if v.get("tier") not in ALL_TIERS or k not in gs.glyphs:
                 raise GlyphError(f"glyphset slot {k!r} is damaged (tier {v.get('tier')}, bitmap "
                                  f"{'present' if k in gs.glyphs else 'missing'})")
             gs.slots[k] = dict(v)
@@ -913,6 +1248,133 @@ def self_test() -> int:
           "pair tier = A4A6..A4E0 (cells 197-255), fixed tier = AD80..ADC0 (cells 511-575)")
     check(all(c < PROP_CELL_SHIFT for c in t.cells(FIXED)), "no fixed cell is a proportional image (576+)")
 
+    # room for large alphabets: the tiers of the unlocked executable
+    ak, ak2 = adr.unlocked("kanji"), adr.unlocked("kanji2")
+    tk, tk2 = Tiers(ak), Tiers(ak2)
+    nk = {k: len(tk.cells(k)) for k in ALL_TIERS}
+    nk2 = {k: len(tk2.cells(k)) for k in ALL_TIERS}
+    check(tk.tiers == ALL_TIERS and t.tiers == TIERS and KANJI not in {t.tier_of(c) for c in t.all_codes},
+          "the retail executable has three tiers; an unlocked one a fourth, kanji")
+    # no lone bytes under an unlock (the menu's message line pairs every high byte): the pair tier is
+    # A4 A6-E0 (59 cells), A4 E1-FF (the cells of the lone bytes 80-9E, 31) and A5 A1-FE (those of the
+    # bytes A0-FD, 94); the cells of the bytes 9F, FE and FF have no two-byte code
+    check(nk == {SINGLE: 0, PAIR: 184, FIXED: 65, KANJI: 1024} and nk2 == dict(nk, kanji=3008),
+          f"unlock kanji: {nk}; kanji2: kanji {nk2[KANJI]} (cells 1024-4031)")
+    check(capacity(adr) == {"none": 247, "kanji": 1273, "kanji2": 3257},
+          f"capacity before the retail reserve: {capacity(adr)}")
+    check(all(len(tk2.code(c)) == 2 for c in tk2.all_codes) and tk.code(256) == b"\xa4\xe1"
+          and tk.code(0xE9 + 0x80) == b"\xa5\xea" and 287 not in tk.all_codes and 382 not in tk.all_codes,
+          "unlocked: every code is two bytes (byte 80's cell = A4E1, é's = A5EA)")
+    check(tk.cells(KANJI)[0] == 1024 and tk.cells(KANJI)[-1] == 2047 and tk.code(1024) == b"\xb0\xa1"
+          and tk.code(2047) == b"\xba\xf4" and tk2.cells(KANJI)[-1] == 4031 and tk2.code(4031) == b"\xcf\xfe"
+          and tk2.code(2048) == b"\xba\xf5",
+          "kanji tier = B0A1..BAF4 (cells 1024-2047), with the second block ..CFFE (4031)")
+    check(0xA5 in tk.leads and 0xB0 in tk.leads and 0xCF in tk.leads and tk.tier_of(0xC9 + 0x80) == PAIR
+          and tk.code(0xC9 + 0x80) == b"\xa5\xca" and t.code(0xE9 + 0x80) == b"\xe9" and t.code(0xC9 + 0x80) == b"\xc9",
+          "unlocked: the cell of É (a lead now) is reached by A5CA and counts as a pair cell")
+    check(all(a2.glyph(tt.code(c) + b"\xff", 0).cell == c and a2.glyph(tt.code(c) + b"\xff", 0).length == len(tt.code(c))
+              for tt, a2 in ((tk, ak), (tk2, ak2)) for c in tt.all_codes if tt.tier_of(c) != SINGLE),
+          "every two-byte code of the unlocked tiers reads back to its cell, whatever byte follows")
+    check(all(battle_first_ok(tk2.code(c)) for c in tk2.cells(KANJI)), "a kanji-row code may start a battle section")
+    # mono: a full-width script draws the same in every tier
+    gm = GlyphSet("mono")
+    gm.bind(ak, "0" * 64)
+    names = [f"u:{i}" for i in range(260)]
+    for i, k in enumerate(names):
+        gm.add(Glyph(k, box(2 + i % 3, 14 + i % 5, 3, 19)))
+    gm.allocate(tk, names, mono=True)
+    by_tier = Counter(s["tier"] for s in gm.slots.values())
+    check(by_tier == {PAIR: 184, FIXED: 65, KANJI: 11} and gm.slots[names[-1]]["cell"] == 1034,
+          f"allocation fills the pair and fixed cells first, the kanji rows last: {dict(by_tier)}")
+    fm = blank_font()
+    gm.apply(fm)
+    mk = adr.unlocked("kanji").measurer(fm.metrics, han=True, prop=True, xx1=8)
+    check(gm.verify(fm, ak) == [] and all(gm.advance(k) == FIXED_ADVANCE for k in names)
+          and all(mk.width(gm.code_bytes(k)) == FIXED_ADVANCE for k in names),
+          "mono: every glyph advances 19 in every tier (pair (1, 17) in a proportional cell); verify passes")
+    # a joining glyph in a fixed-width cell: its joining stroke is drawn on to the drawn edge
+    stroke = blank()
+    for yy in (16, 17):
+        for xx in range(4, 10):
+            stroke[yy][xx] = 3                       # a 6 px stroke
+    for yy in range(6, 18):
+        stroke[yy][9] = 3                            # with a stem at its right end
+    c0 = centred(stroke)
+    lo0, hi0 = ink_bounds(c0)
+    both = wide_image(stroke, "lr", [[16, 17], [16, 17]])
+    left_only = wide_image(stroke, "l", [[16, 17], []])
+    no_rows = wide_image(stroke, "r")
+    check(wide_image(stroke) == c0 and wide_image(stroke, "") == c0
+          and all(both[yy][xx] == 3 for yy in (16, 17) for xx in range(0, WIDE_DRAWN))
+          and all(both[yy][xx] == c0[yy][xx] for yy in range(CELL_H) if yy not in (16, 17) for xx in range(CELL_W))
+          and all(both[yy][WIDE_DRAWN] == 0 for yy in range(CELL_H))
+          and ink_bounds(left_only) == (0, hi0) and left_only[16][0] == 3 and left_only[10][0] == 0
+          and all(no_rows[yy][WIDE_DRAWN - 1] == 3 for yy in range(6, 18)),
+          "wide_image: a joining glyph in a fixed-width cell has its joining stroke drawn on to columns 0 and 18 "
+          "on the rows of the join only (a stem at the edge is not smeared); a glyph that does not join is centred")
+    gw = GlyphSet()
+    gw.add(Glyph("k:join", stroke))
+    gw.add(Glyph("k:lone", stroke))
+    tw = Tiers(adr)
+    gw.allocate(tw, ["k:join", "k:lone"], prefer=FIXED, tight={"k:join": "lr", "k:lone": ""},
+                join_rows={"k:join": [[16, 17], [16, 17]]})
+    fw = blank_font()
+    gw.apply(fw)
+    sj, sl = gw.slots["k:join"], gw.slots["k:lone"]
+    check(sj["tier"] == FIXED and sj.get("tight") == "lr" and sj.get("rows") == [[16, 17], [16, 17]]
+          and "tight" not in sl and fw.cell(sj["cell"]) == both and fw.cell(sl["cell"]) == c0
+          and GlyphSet.from_json(gw.to_json()).slots["k:join"].get("rows") == [[16, 17], [16, 17]],
+          "a joining glyph placed in a fixed cell keeps its sides and join rows in the glyphset, and its cell "
+          "holds the extended image; the one beside it that does not join is centred")
+    same_img = all(fm.cell(s["cell"] + PROP_CELL_SHIFT) == fm.cell(s["cell"]) == centred(gm.glyphs[k].bitmap)
+                   for k, s in gm.slots.items() if s["tier"] not in WIDE_TIERS)
+    check(same_img and all(fm.cell(s["cell"]) == centred(gm.glyphs[k].bitmap) for k, s in gm.slots.items()),
+          "mono: a proportional cell's image is the centred glyph, the same picture a fixed cell holds")
+    back_m = GlyphSet.from_json(gm.to_json())
+    check(back_m.unlock == "kanji" and back_m.addressing() == ak and back_m.slots == gm.slots
+          and "unlock" not in json.loads(GlyphSet("x").to_json()),
+          "glyphset.json keeps the unlock (and holds no such key for the retail executable)")
+    try:
+        g3 = GlyphSet()
+        for i in range(248):
+            g3.add(Glyph(f"u:{i}", box(3, 9)))
+        g3.allocate(Tiers(adr), list(g3.glyphs))
+        check(False, "more glyphs than cells is refused as 'out of font cells'")
+    except GlyphError as e:
+        check(str(e).startswith("out of font cells: 1 glyph(s) got no cell"),
+              "one glyph more than the retail executable's cells: 'out of font cells: 1 glyph(s) got no cell'")
+    try:
+        gm.bind(adr)
+        check(False, "a glyphset made for an unlock is not bound to another")
+    except GlyphError:
+        check(True, "a glyphset made for an unlock is not bound to the retail addressing")
+    # the patches: every old word checked first
+    exe0 = fontmod._sites_elf()
+    exe1, rep1 = apply_patches(exe0, unlock_patches("kanji"))
+    exe2, rep2 = apply_patches(exe0, unlock_patches("kanji2"))
+    check(applied_unlock(exe0) == "none" and applied_unlock(exe1) == "kanji" and applied_unlock(exe2) == "kanji2"
+          and len(rep1) == 2 and len(rep2) == 4 and fontmod.unpatched(exe2) == exe0,
+          "apply_patches: kanji = 2 sites, kanji2 = 4; applied_unlock reads the state back; unpatched undoes it")
+    exe12, rep12 = apply_patches(exe1, unlock_patches("kanji2"))
+    check(exe12 == exe2 and sum("already" in r for r in rep12) == 2, "kanji2 on a kanji executable patches the other two sites")
+    dmg = bytearray(exe0)
+    dmg[0x1000 + 0x194DD0 - (0x194DD0 & ~0xFFF) + 8] ^= 1
+    try:
+        apply_patches(bytes(dmg), unlock_patches("kanji2"))
+        check(False, "a site that holds other bytes refuses the whole set")
+    except GlyphError as e:
+        check("0x194dd8" in str(e) and "expected" in str(e), "a site that holds other bytes refuses the whole set, "
+                                                              "naming the word")
+    try:
+        apply_patches(b"\x7fELF" + bytes(64), unlock_patches("kanji"))
+        check(False, "another file is refused")
+    except GlyphError:
+        check(True, "a file that is not the executable is refused")
+    lat = adr
+    check(gate_changes(lat, b"caf\xc9\xe9") and gate_changes(lat, b"\xa5\xb0x") and not gate_changes(lat, b"caf\xe9 \xc9t\xa4\xa5")
+          and not gate_changes(lat, b"slot \xa3\xb0.") and gate_changes(lat, b"\xa3\xb0\xa3\xb1"),
+          "gate_changes: a lone A5 or B0-CF byte before a byte A1-FE is what the unlock reads differently")
+
     # allocation and apply on a blank font
     gs = GlyphSet("test")
     gs.bind(adr, "0" * 64)
@@ -939,6 +1401,38 @@ def self_test() -> int:
         check(False, "--prop-only refuses a glyph wider than 18 px")
     except GlyphError as e:
         check("prop-only" in str(e), "--prop-only refuses a glyph wider than 18 px")
+    # tight sides: a joining side has its ink on the drawn edge (left - 1 or right + 1),
+    # a side that does not join keeps its blank column
+    j8 = Glyph("u:j", box(1, 8))                          # 8 px
+    pm = {sd: GlyphSet._prop_metrics(j8, sd) for sd in ("", "l", "r", "lr")}
+    check(pm[""] == (1, 8, "") and pm["l"] == (2, 8, "l") and pm["r"] == (1, 7, "r") and pm["lr"] == (2, 7, "lr")
+          and GlyphSet._prop_metrics(j8, True) == pm["lr"],
+          f"per-side metrics of an 8 px glyph: none {pm['']}, left {pm['l']}, right {pm['r']}, both {pm['lr']}")
+    check([r - l + 3 for l, r, _ in pm.values()] == [10, 9, 9, 8],
+          "advance 10 / 9 / 9 / 8: one column less for each joining side")
+    tg8 = GlyphSet("tight")
+    tg8.bind(adr, "0" * 64)
+    for k, (a0, a1) in {"u:init": (1, 8), "u:alef": (1, 3), "u:medi": (2, 9), "u:fina": (1, 6),
+                        "u:lig": (0, 19), "u:lig1": (0, 18)}.items():
+        tg8.add(Glyph(k, box(a0, a1)))
+    want_sides = {"u:init": "l", "u:medi": "lr", "u:fina": "r", "u:lig": "lr", "u:lig1": "r"}
+    tg8.allocate(Tiers(adr), list(tg8.glyphs), tight=dict(want_sides))
+    f8 = blank_font()
+    tg8.apply(f8)
+    drawn = {}
+    for k, sl8 in tg8.slots.items():
+        img = f8.ink_bounds(sl8["cell"] + PROP_CELL_SHIFT) if sl8["tier"] != FIXED else None
+        drawn[k] = (img, (sl8["left"] - 1, sl8["right"] + 1))
+    check(all(drawn[k][0][0] == drawn[k][1][0] for k in ("u:init", "u:medi", "u:lig"))
+          and all(drawn[k][0][1] == drawn[k][1][1] for k in ("u:fina", "u:medi", "u:lig", "u:lig1"))
+          and drawn["u:alef"][0][0] == drawn["u:alef"][1][0] + 1 and drawn["u:alef"][0][1] == drawn["u:alef"][1][1] - 1
+          and drawn["u:init"][0][1] == drawn["u:init"][1][1] - 1 and drawn["u:fina"][0][0] == drawn["u:fina"][1][0] + 1
+          and "tight" not in tg8.slots["u:alef"],
+          "a joining side's ink reaches the drawn edge column; a non-joining side (alef, init's right, "
+          "fina's left) keeps one blank column")
+    check(tg8.slots["u:lig"]["tier"] != FIXED and tg8.slots["u:lig1"]["tier"] != FIXED
+          and tg8.verify(f8, adr) == [],
+          "a 20 px ligature tight on both sides and a 19 px one tight on one side stay proportional; verify passes")
     base = blank_font()
     f = blank_font()
     gs.apply(f)

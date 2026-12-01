@@ -106,15 +106,44 @@ def require_known(iso, what: str) -> Region:
 TEST_EXECUTABLES = set()
 
 
+def unlocked_base_sha256(data: bytes) -> Optional[str]:
+    """sha256 of an executable with the kit's large-alphabet patch taken out again
+    (``font.UNLOCK_SITES``: VA, retail bytes, patched bytes), or None when it carries
+    none of it. A disc the translation editor built with the kanji rows opened
+    (``txtarget.scan_fitting``) is still the USA build: every other byte of its
+    executable is the retail one and every address of the profile holds."""
+    import hashlib
+    try:
+        import font as fontmod
+        if fontmod.unlock_of(data) == "none":
+            return None
+        return hashlib.sha256(fontmod.unpatched(data)).hexdigest()
+    except Exception:                                   # noqa: BLE001 - not an unlocked retail executable
+        return None
+
+
+def unlock_of(iso) -> str:
+    """The large-alphabet patch the image's executable carries: "none", "kanji" or
+    "kanji2" (``font.unlock_of``); "none" for any executable the kit cannot read."""
+    try:
+        import font as fontmod
+        return fontmod.unlock_of(executable(iso)[1])
+    except Exception:                                   # noqa: BLE001
+        return "none"
+
+
 def require_executable(iso, what: str) -> Region:
     """``require_known`` plus: the executable on the image is byte for byte the one the
     profile's addresses and loader rules were read from (a re-release under the same
-    serial, or a patched executable, is refused)."""
+    serial, or a patched executable, is refused). The one patch that passes is the
+    kit's own large-alphabet unlock (``unlocked_base_sha256``): it rewrites four
+    pieces of font code and moves nothing."""
     import hashlib
     prof = require_known(iso, what)
     name, data = executable(iso)
     got = hashlib.sha256(data).hexdigest()
-    if got != prof.exe_sha256 and got not in TEST_EXECUTABLES:
+    if got != prof.exe_sha256 and got not in TEST_EXECUTABLES \
+            and unlocked_base_sha256(data) != prof.exe_sha256:
         raise UnknownBuild(f"{what} is refused: {name} on this image is not the executable the kit's "
                            f"{prof.name} rules were read from (sha256 {got[:16]}..., expected "
                            f"{(prof.exe_sha256 or '?')[:16]}...)")
@@ -255,6 +284,44 @@ def self_test() -> int:
     except UnknownBuild as e:
         check("SLES_999.99" in str(e) and "text-import" in str(e), "require_known refuses, naming the serial it saw")
     check(require_known(_Iso("SLUS_211.33"), "x") is US, "a known serial passes")
+    # the kit's large-alphabet patch: still the build it was applied to
+    import dataclasses
+    import hashlib
+    import font as fontmod
+    exe0 = fontmod._sites_elf()
+    lo = min(va for _n, va, *_ in fontmod.UNLOCK_SITES) & ~0xFFF
+    exe1 = bytearray(exe0)
+    for part, va, old, new, _w in fontmod.UNLOCK_SITES:
+        if part == "gate":
+            exe1[0x1000 + va - lo:0x1000 + va - lo + len(new)] = new
+    exe1 = bytes(exe1)
+
+    class _ExeIso(_Iso):
+        def __init__(self, boot, data):
+            super().__init__(boot)
+            self.data = data
+
+        def read_file(self, name):
+            return self.data
+
+    saved = PROFILES["SLUS_208.92"]
+    PROFILES["SLUS_208.92"] = dataclasses.replace(US, exe_sha256=hashlib.sha256(exe0).hexdigest())
+    try:
+        other = bytearray(exe1)
+        other[0x1000] ^= 1
+        check(unlocked_base_sha256(exe0) is None and unlocked_base_sha256(exe1) == hashlib.sha256(exe0).hexdigest()
+              and unlock_of(_ExeIso("SLUS_208.92", exe1)) == "kanji" and unlock_of(_ExeIso("SLUS_208.92", exe0)) == "none",
+              "an executable with the large-alphabet patch is told from the retail one, and its retail hash recovered")
+        check(require_executable(_ExeIso("SLUS_208.92", exe0), "x").name == "us"
+              and require_executable(_ExeIso("SLUS_208.92", exe1), "x").name == "us",
+              "require_executable passes the retail executable and the same one with the kit's unlock")
+        try:
+            require_executable(_ExeIso("SLUS_208.92", bytes(other)), "text-import")
+            check(False, "an unlocked executable with any other change is still refused")
+        except UnknownBuild:
+            check(True, "an unlocked executable with any other change is still refused")
+    finally:
+        PROFILES["SLUS_208.92"] = saved
     # a two-segment ELF built here: VA -> file offset goes through the program headers
     ph = struct.pack("<8I", 1, 0x1000, 0x120000, 0x120000, 0x200, 0x200, 5, 0x1000) \
         + struct.pack("<8I", 1, 0x1300, 0x2B0000, 0x2B0000, 0x100, 0x900, 6, 0x1000)

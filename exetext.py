@@ -297,6 +297,159 @@ def _debug_call(exe: "Exe", at: int) -> bool:
     return False
 
 
+# ---- what the code does with a string (USA SLUS_208.92 / SLUS_211.33, read from the decomp 2026-11-27) ----
+#
+# The boot ELF's text is laid out by library (xenosaga2-decompiled/tu/regions.tsv): the SCE SDK, the KORG
+# sound client and the CRI middleware, then the game, then the C runtime (libdma, fdlibm, libgcc, newlib).
+# A library was built apart from the game and never calls the game's print function (FUN_00197bb8, in the
+# game part), so a string only library code points at is that library's own data: a file-format tag it
+# compares bytes with (``RIFF``, ``(c)CRI``, ``CRITAGS``), a state name (libpad's ``STABLE``), an error.
+LIB_CODE = ((0x00120000, 0x00194638), (0x002A0D30, 0x002B3740))
+SYSTEM_CODE = (0x00120000, 0x00194638)      # sdk + korg-ee + cri: a string passed there is a path or a device name
+# functions of the game part a string goes to and is never drawn by. Each read in the decomp:
+#   FUN_002aa0a8  newlib printf: the developer console only
+#   FUN_0023cf98  heap assert: FUN_002aa0a8(0x68ba78 '%s (in %s at %d)', ...)
+#   FUN_001a6888  assert: FUN_002aa0a8(0x68e308 'ASSERTION <%s, %d> :: %s', ...)
+#   FUN_00a9cdb0  registers a script class: (class name, table of command name / function pairs)
+#   FUN_0029ffb0  sends bytes to the development file server (CLOSE, SIZE, GET, PUT, SEND, RECV)
+#   FUN_0019d498  loads an IOP module: "cdrom0:\IOP\" + NAME + ".IRX;1", with an argument block
+#   FUN_001288c8  reboots the IOP with an image; FUN_00194638 calls it until it answers
+SINKS = {0x002AA0A8: "console", 0x0023CF98: "console", 0x001A6888: "console",
+         0x00A9CDB0: "name", 0x0029FFB0: "data", 0x0019D498: "data", 0x001288C8: "data"}
+# the debug menu's list, (label, number) pairs up to a zero: only FUN_001eda80 reads it
+DEBUG_TABLES = ((0x002BD3E8, 0x002BD438),)
+
+
+def _is_move(w: int) -> Optional[Tuple[int, int]]:
+    """(to, from) for ``addu``/``or``/``daddu rd,rs,$0``: a register copy."""
+    if w >> 26 == 0 and (w & 0x3F) in (0x21, 0x25, 0x2D) and (w >> 6) & 31 == 0:
+        rs, rt, rd = (w >> 21) & 31, (w >> 16) & 31, (w >> 11) & 31
+        if rt == 0 and rs and rd:
+            return rd, rs
+        if rs == 0 and rt and rd:
+            return rd, rt
+    return None
+
+
+CALL_BUDGET = 400            # instructions call_args reads for one reference, over all paths
+
+
+def call_args(exe: "Exe", at: int, budget: int = CALL_BUDGET) -> Optional[frozenset]:
+    """Every function the address formed by the instruction at ``at`` is handed to as an argument
+    (a0-a3, t0-t3), over ALL the paths that follow: both arms of a conditional branch, the target of
+    ``b`` and ``j``, on past a call while a saved register still holds the address. None when
+    nothing is known: no call takes it, or on some path it goes where this cannot follow (stored to
+    memory, returned in v0/v1, an argument of ``jalr``), or the budget runs out with it still held.
+    So a string printed on the console on one path and drawn on another is not called console text:
+    the drawing function is in the set, and the caller knows only its own sinks."""
+    def word(va: int) -> Optional[int]:
+        try:
+            return struct.unpack_from("<I", exe.data, exe.off_of(va))[0]
+        except (ExeError, struct.error):
+            return None
+
+    w = word(at)
+    if w is None or w >> 26 not in (0x09, 0x0D, 0x19):
+        return None
+
+    def step(x: int, regs: frozenset) -> Optional[frozenset]:
+        """The registers holding the address after one instruction; None when it escapes."""
+        op = x >> 26
+        if op in _STORE_WIDTH and (x >> 16) & 31 in regs:
+            return None                                   # written to memory: read back who knows where
+        mv = _is_move(x)
+        if mv and mv[1] in regs:
+            return regs | {mv[0]}
+        return regs - {(x >> 16) & 31 if op == 0x0F else _writes(x)}
+
+    def target(x: int, va: int) -> int:
+        if x >> 26 in (2, 3):
+            return ((va + 4) & 0xF0000000) | ((x & 0x3FFFFFF) << 2)
+        return (va + 4 + ((((x & 0xFFFF) ^ 0x8000) - 0x8000) << 2)) & 0xFFFFFFFF
+
+    callees = set()
+    seen = set()
+    todo: List[Tuple[int, frozenset]] = []
+
+    def branch(x: int, va: int, regs: frozenset) -> bool:
+        """Queue what follows the branch ``x`` at ``va`` (its delay slot already applied to
+        ``regs``); False when the address escapes."""
+        op, kind = x >> 26, _branch_kind(x)
+        args = [r for r in regs if 4 <= r <= 11]
+        if op == 0:                                       # jr / jalr
+            if kind == "ret":
+                return not (regs & {2, 3})                # returned to the caller: not followed
+            if args or kind != "call":
+                return False                              # a computed call or jump with it in hand
+            regs = regs - frozenset(_TEMPS)
+            if regs:
+                todo.append((va + 8, regs))
+            return True
+        if op in (2, 3) or kind == "call":
+            t = target(x, va)
+            known = t in SINKS or t == DEBUG_PRINT or SYSTEM_CODE[0] <= t < SYSTEM_CODE[1]
+            if op == 2 and not (args and known):
+                todo.append((t, regs))                    # a jump inside the function, or into a wrapper
+                return True
+            if args:
+                callees.add(t)
+            if op == 2:
+                return True                               # a tail call: the path ends in the callee
+            regs = regs - frozenset(_TEMPS)               # the callee clobbers the temporaries
+            if regs:
+                todo.append((va + 8, regs))
+            return True
+        if kind == "jump":
+            todo.append((target(x, va), regs))
+        else:                                             # conditional: both arms
+            todo.append((target(x, va), regs))
+            todo.append((va + 8, regs))
+        return True
+
+    first = frozenset({(w >> 16) & 31})
+    prev = word(at - 4)
+    if prev is not None and _branch_kind(prev) is not None:       # ``at`` is a delay slot
+        if _branch_kind(prev) == "likely":
+            todo.append((target(prev, at - 4), first))            # the slot ran: the branch was taken
+        elif not branch(prev, at - 4, first):
+            return None
+    else:
+        todo.append((at + 4, first))
+    while todo:
+        va, regs = todo.pop()
+        while regs:
+            if (va, regs) in seen:
+                break
+            seen.add((va, regs))
+            budget -= 1
+            w = word(va)
+            if budget < 0 or w is None:
+                return None
+            kind = _branch_kind(w)
+            if kind is None:
+                regs = step(w, regs)
+                if regs is None:
+                    return None
+                va += 4
+                continue
+            slot = word(va + 4)
+            if slot is None:
+                return None
+            if kind == "likely":                          # the slot runs only when the branch is taken
+                taken = step(slot, regs)
+                if taken is None:
+                    return None
+                if taken:
+                    todo.append((target(w, va), taken))
+                va += 8
+                continue
+            regs = step(slot, regs)
+            if regs is None or not branch(w, va, regs):
+                return None
+            break
+    return frozenset(callees) or None
+
+
 def _addr(hi: int, w: int) -> int:
     imm = w & 0xFFFF
     if (w >> 26) == 0x0D:                                  # ori: zero-extended
@@ -832,7 +985,13 @@ class ExeSet:
                                  for ov in overlays for o in ov.segs)
         self.tables = font_table_ranges(self.boot.data, self.prof) if self.boot else []
         self.strings: Dict[str, Dict[int, ExeString]] = {}
+        # LIB_CODE, SINKS and DEBUG_TABLES are addresses of the retail USA boot ELF only (the kit's
+        # large-alphabet patch rewrites font code in place and moves nothing: region.unlocked_base_sha256)
+        self.known = bool(self.boot) and region.US.exe_sha256 in (
+            self.boot.sha256, region.unlocked_base_sha256(self.boot.data))
+        self._pointed: Dict[int, int] = {}       # boot data address -> 1 game code points at it | 2 library code
         self._build()
+        self._pointed_at = sorted(self._pointed)
 
     def _owner(self, target: int, exe: Exe, seg: Seg) -> Optional[Tuple[Exe, Seg]]:
         boot = self.boot
@@ -862,6 +1021,10 @@ class ExeSet:
                 own = self._owner(target, exe, seg)
                 if own is None:
                     continue
+                if (own[0] is self.boot and exe is self.boot and ref.kind in ("hilo", "gp") and not ref.weak
+                        and not ref.hist and ref.base is None and not seg.resident):
+                    lib = any(a <= ref.at < b for a, b in LIB_CODE)
+                    self._pointed[target] = self._pointed.get(target, 0) | (2 if lib else 1)
                 if ref.base is not None:
                     derived[own[0].name].append((target, ref))
                     continue
@@ -956,6 +1119,113 @@ class ExeSet:
         refs = [r for r in s.refs if r.text]
         return bool(refs) and all(r.kind == "hilo" and not r.weak and r.file in self.exes
                                   and _debug_call(self.exes[r.file], r.at) for r in refs)
+
+    def _library_data(self, va: int) -> bool:
+        """The boot ELF address lies in a library's data: the nearest addresses below and above it
+        that code points at are both pointed at by library code only (each library's data is one
+        run of its section, like its code)."""
+        k = self._pointed_at
+        i = bisect.bisect_right(k, va) - 1
+        return 0 <= i < len(k) - 1 and self._pointed[k[i]] == 2 and self._pointed[k[i + 1]] == 2
+
+    def _named_pair(self, exe: "Exe", at: int) -> bool:
+        """The pointer word at ``at`` is the name of a (name, function) pair in a table of at least
+        two such pairs: a command the scripts call by name (FUN_00a9cdb0 registers the tables:
+        ``setFlag``, ``mapChange``, ``Fade``, ``VPadSet``), a device handler (``disk``, ``;mpeg2``)."""
+        def word(va: int) -> Optional[int]:
+            try:
+                return struct.unpack_from("<I", exe.data, exe.off_of(va))[0]
+            except (ExeError, struct.error):
+                return None
+
+        def code(va: Optional[int]) -> bool:
+            if va is None or va % 4:
+                return False
+            for e in ([exe] if exe is self.boot or not self.boot else [exe, self.boot]):
+                seg = e.seg_of(va)
+                if seg is not None and va < seg.code_end:
+                    return True
+            return False
+
+        def text(va: Optional[int]) -> bool:
+            return va is not None and any(va in self.strings.get(e.name, ()) for e in self.exes.values())
+
+        if not code(word(at + 4)):
+            return False
+        return (text(word(at + 8)) and code(word(at + 12))) or (text(word(at - 8)) and code(word(at - 4)))
+
+    def use_of(self, name: str, s: "ExeString") -> Optional[str]:
+        """What the code does with a string, when every reference says the same kind of thing and
+        none of it is drawing; None when that is not known (the string may be shown):
+
+        * ``addresses``  the bytes are addresses of code (a jump table), not text;
+        * ``name``       a name the game looks up: a script command or class, a handler's key;
+        * ``library``    a system library's own string (SDK, sound, movie, C runtime);
+        * ``data``       passed to a system library or a loader: a path, a device, module arguments;
+        * ``debug``      drawn only by the debug print, or listed only by the debug menu;
+        * ``console``    printed on the developer console only;
+        * ``unused``     passed to a function that is empty on this build (a compiled-out log).
+
+        ``addresses`` and ``name`` are read from the bytes alone; the rest need the retail USA
+        boot ELF (``known``). A reference from game code counts only when ``call_args`` can follow
+        the address on every path and every function it reaches is a known one."""
+        exe = self.exes[name]
+        # three printable bytes and a NUL can read as an address by chance (' / '): not enough
+        if s.va % 4 == 0 and len(s.raw) >= 3 and not all(0x20 <= b < 0x7F for b in s.raw[:4]):
+            w = struct.unpack_from("<I", (s.raw + b"\0")[:4])[0]
+            seg = exe.seg_of(w)
+            if seg is not None and w < seg.code_end and w % 4 == 0:
+                return "addresses"
+        kinds = set()
+        strong = [r for r in s.refs if r.text and not r.weak and not r.hist]
+        for r in strong or [r for r in s.refs if r.text]:
+            src = self.exes.get(r.file)
+            if src is None:
+                return None
+            if r.kind == "ptr":
+                if self._named_pair(src, r.at):
+                    kinds.add("name")
+                elif self.known and src is self.boot and any(a <= r.at < b for a, b in DEBUG_TABLES):
+                    kinds.add("debug")
+                elif self.known and exe is self.boot and self._library_data(s.va):
+                    kinds.add("library")
+                else:
+                    return None
+                continue
+            if not self.known:
+                return None
+            if src is self.boot and any(a <= r.at < b for a, b in LIB_CODE):
+                kinds.add("library")
+                continue
+            hit = call_args(src, r.at)
+            if hit is None:
+                # a guessed reference (a lui reached through a label) from game code says nothing
+                if (r.weak or r.hist) and exe is self.boot and self._library_data(s.va):
+                    kinds.add("library")
+                    continue
+                return None
+            for callee in hit:                  # every function it is handed to must be a known one
+                if callee == DEBUG_PRINT:
+                    kinds.add("debug")
+                elif callee in SINKS:
+                    kinds.add(SINKS[callee])
+                elif SYSTEM_CODE[0] <= callee < SYSTEM_CODE[1]:
+                    kinds.add("data")
+                elif self._empty(callee):
+                    kinds.add("unused")
+                else:
+                    return None
+        for k in ("name", "data", "library", "debug", "console", "unused"):
+            if k in kinds:
+                return k
+        return None
+
+    def _empty(self, va: int) -> bool:
+        """The boot ELF function at ``va`` is ``jr ra; nop``: it does nothing on this build."""
+        try:
+            return struct.unpack_from("<II", self.boot.data, self.boot.off_of(va)) == (0x03E00008, 0)
+        except (ExeError, struct.error, AttributeError):
+            return False
 
     # -- text ------------------------------------------------------------
 
@@ -1146,8 +1416,10 @@ def export(iso_path, out_dir) -> int:
     return 0
 
 
-def _plan(iso_path, tree, retail_iso=None) -> Tuple[Dict[str, bytes], List[str], List[str]]:
-    """({disc file name: new bytes}, problems, log)."""
+def _plan(iso_path, tree, retail_iso=None, _sets: Optional[dict] = None
+          ) -> Tuple[Dict[str, bytes], List[str], List[str]]:
+    """({disc file name: new bytes}, problems, log). ``_sets`` is a caller's cache of scanned
+    executables (the scan takes seconds; the translation editor plans one string at a time)."""
     root = Path(tree)
     problems: List[str] = []
     log: List[str] = []
@@ -1210,7 +1482,12 @@ def _plan(iso_path, tree, retail_iso=None) -> Tuple[Dict[str, bytes], List[str],
         if problems:
             return {}, problems, log
         try:
-            es = ExeSet(files, prof)
+            skey = tuple((n, hashlib.sha256(d).hexdigest(), r) for n, d, r in files)
+            es = _sets.get(skey) if _sets is not None else None
+            if es is None:
+                es = ExeSet(files, prof)
+                if _sets is not None:
+                    _sets[skey] = es
         except ExeError as e:
             return {}, [str(e)], log
         codec = textcodec.UsCodec()
@@ -1551,6 +1828,64 @@ def synthetic_overlay() -> bytes:
     return elf + bytes(0x1000 - len(elf)) + bytes(body)
 
 
+def _use_tests(check, boot: bytes, ovl: bytes) -> None:
+    """call_args on hand-made code, and what use_of says without the retail executable."""
+    class Code:                                   # just enough of an Exe for call_args
+        def __init__(self, words, va=0x00200000):
+            self.va, self.data = va, struct.pack(f"<{len(words)}I", *words)
+
+        def off_of(self, va):
+            if not self.va <= va < self.va + len(self.data):
+                raise ExeError("outside")
+            return va - self.va
+
+    A0, A1, A2, V0, S1, SP, RA = 4, 5, 6, 2, 17, 29, 31
+    jal = lambda t: (3 << 26) | (t >> 2)          # noqa: E731
+    j = lambda t: (2 << 26) | (t >> 2)            # noqa: E731
+    move = lambda rd, rs: (rs << 21) | (rd << 11) | 0x2D     # noqa: E731  daddu rd,rs,$0
+    jr_ra = (RA << 21) | 0x08
+    nop, F, G, base = 0, 0x00234560, 0x00240000, 0x00200000
+    lo = _i(0x09, A0, A0, 0x1234)
+    got = call_args(Code([_i(0x0F, 0, A0, 0x69), lo, jal(F), nop, jr_ra, nop]), base + 4)
+    check(got == {F}, f"call_args: lui/addiu a0 then jal: the callee ({got})")
+    got = call_args(Code([_i(0x0F, 0, A1, 0x69), jal(F), _i(0x09, A1, A1, 0x10), jr_ra, nop]), base + 8)
+    check(got == {F}, "call_args: an address formed in the call's delay slot")
+    got = call_args(Code([jal(0x00210000), _i(0x09, S1, S1, 0x10), nop, jal(0x00220000), nop,
+                          jal(F), move(A2, S1), jr_ra, _i(0x09, 0, S1, 0)]), base + 4)
+    check(got == {F}, f"call_args: a saved register lives through other calls and is copied to a2 ({got})")
+    got = call_args(Code([_i(0x09, V0, A2, 0x10), _i(0x04, 0, 0, 2), nop, nop, jal(F), nop, jr_ra, nop]), base)
+    check(got == {F}, f"call_args: a switch arm that sets a2 and branches to the shared call ({got})")
+    got = call_args(Code([lo, _i(0x09, 0, A0, 5), jal(F), nop, jr_ra, nop]), base)
+    check(got is None, "call_args: a register written again before the call says nothing")
+    got = call_args(Code([_i(0x09, V0, V0, 0x10), jal(F), nop, jr_ra, nop]), base)
+    check(got is None, "call_args: a temporary no call takes says nothing")
+    got = call_args(Code([lo, j(DEBUG_PRINT), nop]), base)
+    check(got == {DEBUG_PRINT}, "call_args: a tail jump to a known function is a call")
+    got = call_args(Code([lo, j(base + 16), nop, nop, jal(F), nop, jr_ra, nop]), base)
+    check(got == {F}, "call_args: a jump inside the function is followed")
+    got = call_args(Code([_i(0x24, A0, A1, 0), jal(F), nop]), base)
+    check(got is None, "call_args: a byte load forms no argument")
+    # beq $v0,$0,+3: one arm prints on the console (F), the other draws (G): both are reported
+    arms = Code([lo, _i(0x04, V0, 0, 4), nop, jal(F), nop, jr_ra, nop, jal(G), nop, jr_ra, nop])
+    got = call_args(arms, base)
+    check(got == {F, G}, f"call_args: both arms of a conditional branch are followed ({got})")
+    got = call_args(Code([_i(0x09, S1, S1, 0x10), jal(F), move(A0, S1), jal(G), move(A1, S1), jr_ra,
+                          _i(0x09, 0, S1, 0)]), base)
+    check(got == {F, G}, "call_args: a string printed and then drawn names both functions")
+    got = call_args(Code([lo, _i(0x2B, SP, A0, 0x10), jal(F), nop, jr_ra, nop]), base)
+    check(got is None, "call_args: an address stored to memory is not followed")
+    got = call_args(Code([_i(0x09, V0, V0, 0x10), jr_ra, nop]), base)
+    check(got is None, "call_args: an address returned in v0 is the caller's business")
+    got = call_args(Code([lo, _i(0x04, 0, 0, -1), nop]), base)
+    check(got is None, "call_args: a loop ends (each address is read once per register set)")
+    es = ExeSet([("SLUS_208.92", boot, "boot"), ("OV02.OVL", ovl, "overlay")])
+    uses = {es.use_of(n, s) for n, strs in es.strings.items() for s in strs.values()}
+    check(not es.known and uses == {None},
+          "use_of: on another executable the USA address tables are not used, and no string is judged")
+    check(_is_move(move(A2, S1)) == (A2, S1) and _is_move(_i(0x09, S1, A2, 0)) is None,
+          "a register copy is told from an addiu")
+
+
 def self_test() -> int:
     import contextlib
     import io
@@ -1839,6 +2174,7 @@ def self_test() -> int:
         except RepackError:
             check(not (td / "E.iso").exists() and not (td / "E.iso.partial").exists(), "a file-size change is refused")
         check(src.read_bytes() == before, "the source image was never written")
+    _use_tests(check, boot, ovl)
     print("self-test", "passed" if ok else "FAILED")
     return 0 if ok else 1
 
