@@ -795,6 +795,10 @@ class PineError(RuntimeError):
     pass
 
 
+class PineRefused(PineError):
+    """PCSX2 answered but would not do it: no game is running yet (BIOS, boot)."""
+
+
 class Pine:
     def __init__(self, port: int = 28011, timeout: float = 3.0):
         self.sock = None
@@ -833,7 +837,7 @@ class Pine:
         size, = struct.unpack("<I", self._recv(4))
         body = self._recv(size - 4)
         if not body or body[0] != 0:
-            raise PineError("PCSX2 refused the request")
+            raise PineRefused("PCSX2 refused the request")
         return body[1:]
 
     def _recv(self, n: int) -> bytes:
@@ -935,17 +939,24 @@ class Recorder:
         return bool(self.thread and self.thread.is_alive())
 
     def _run(self):
-        try:
-            pine = Pine()
-        except PineError as e:
-            self.error = str(e)
-            return
+        pine, end = None, time.time() + 90           # PCSX2 may still be starting: its socket comes up late
+        while pine is None:
+            try:
+                pine = Pine()
+            except PineError as e:
+                if self.stop.is_set() or time.time() > end:
+                    self.error = str(e)
+                    return
+                self.stop.wait(1.0)
         try:
             cur, since = None, 0.0
             while not self.stop.is_set():
                 try:
                     st = pine.status()
                     mp = struct.unpack("<i", struct.pack("<I", pine.read32(MAP_ID_ADDR)))[0]
+                except PineRefused:                 # up, but no game running yet: wait for it
+                    self.stop.wait(1.0)
+                    continue
                 except (PineError, OSError) as e:
                     self.error = f"PCSX2 stopped answering: {e}"
                     return

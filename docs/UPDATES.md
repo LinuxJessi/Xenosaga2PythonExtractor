@@ -1,5 +1,12 @@
 # Updates
 
+## 2026-12-01: recording checkpoints waits for the game
+
+* **"Record while I play" can be started together with PCSX2.** It used to
+  stop at the first answer PCSX2 refused, which is every answer while the
+  BIOS starts. It now waits for the game, and stops only when PCSX2 goes
+  away.
+
 ## 2026-11-30 (last): undub, seen in a battle, a first step for the Japanese set
 
 * **Undub: `python cli.py tx-audio`.** The voices and movies of a build
