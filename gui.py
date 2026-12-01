@@ -329,6 +329,19 @@ COMMAND_CARDS = {
         "next": "Test the new disc image in an emulator such as PCSX2.",
         "output": ("out", ""),
     },
+    "tx-play": {
+        "group": "text", "title": "See a translated line in PCSX2",
+        "summary": "The Translation editor's Play in PCSX2, as a command: list or import checkpoints (PCSX2 "
+                   "save states from your own disc), take one now, record one per new place while you play, "
+                   "or start PCSX2 on a built disc at the checkpoint nearest a line. The editor's ▶ In game "
+                   "button does the same with one click.",
+        "needs": "An original disc image, PCSX2 with PINE on (Settings > Advanced) for recording, and for "
+                 "play a disc the Translation editor built.",
+        "makes": "Checkpoints in the PCSX2 checkpoints folder next to the original disc; nothing on the disc "
+                 "is changed.",
+        "next": "",
+        "output": None,
+    },
     "tx-rebase": {
         "group": "text", "title": "Carry a translation over to the Japanese disc (first step)",
         "summary": "Makes a Translation editor project for the JAPANESE disc out of the USA disc's English, "
@@ -518,6 +531,13 @@ COMMAND_HELP = {
                 "and dialogue stay what the disc you kept says. Seen in the game: the USA disc with the "
                 "Japanese files plays its opening movie, opening scene and first field with the English "
                 "subtitles in place.",
+    "tx-play": "Type what to do in the box: list, import, checkpoint, record or play, then the options "
+               "(--iso DISC.iso; for play also --built OUT.iso and --row ID). A checkpoint is a PCSX2 save "
+               "state from the original disc. To show a line, the kit picks the newest checkpoint from "
+               "before that line's scene was in memory and brings a copy of it up to date with the built "
+               "disc (the disc's index, the program, text already in memory where it fits), then starts "
+               "PCSX2 on it. PCSX2 refuses save states from another version, so record checkpoints with "
+               "the PCSX2 you play with.",
     "tx-rebase": "Pairs every line of the Japanese disc with its line on the USA disc (the same pairing that "
                  "shows the Japanese original in the Translation editor) and writes a project for the "
                  "Japanese disc: each paired line gets the translation your USA-disc project has for it, or "

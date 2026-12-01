@@ -1412,6 +1412,7 @@ def selftest() -> int:
         check(info.compress_type == ZSTD, "rewritten entry is zstd")
         check(state_read(td / "c.p2s") == bytes(m2), "rewritten state reads back")
         check(z.read("Screenshot.png") == b"png", "other entries copied byte for byte")
+        z.close()                         # Windows: an open file cannot be replaced later
         check(zs is not None, "zstandard importable")
         check(object_of_row("txt:0:cf/en/sc1010.sbl:0004") == "cf\\en\\sc1010.sbl", "row id -> object")
         check(object_of_row("txt:0:iwase/QuestMes.txt:r1.Subject") == "iwase\\questmes.txt", "quest row id -> object")

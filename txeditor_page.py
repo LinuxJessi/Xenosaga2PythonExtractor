@@ -4068,7 +4068,7 @@ def selftest() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         page = Path(tmp) / "page.js"
         page.write_text(js, encoding="utf-8")
-        r = subprocess.run([node, "--check", str(page)], capture_output=True, text=True)
+        r = subprocess.run([node, "--check", str(page)], capture_output=True, text=True, encoding="utf-8")
         chk(r.returncode == 0, "the page's script parses" + (": " + r.stderr.strip()[:300] if r.returncode else ""))
         a = js.index("const SPK_KEY")
         b = js.index("\nlet treeT", a)
@@ -4090,7 +4090,7 @@ def selftest() -> int:
                 "console.log(JSON.stringify(S.spk.map(s => [s.name, s.none, S.nodeRows.get(s.key).map(r => r.id).join(''), nodeLabel(s.key)])));\n")
         t = Path(tmp) / "spk.js"
         t.write_text(test, encoding="utf-8")
-        r = subprocess.run([node, str(t)], capture_output=True, text=True)
+        r = subprocess.run([node, str(t)], capture_output=True, text=True, encoding="utf-8")
         got = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
         chk(got is not None, "the speaker index runs" + ("" if got is not None else ": " + r.stderr.strip()[:300]))
         if got is not None:
@@ -4110,7 +4110,7 @@ def selftest() -> int:
                 + js[a:b] + "\n" + js[c:e] + "\nindexSpeakers();\nconst out = []; renderSpeakerNodes(out, node);\n"
                 "console.log(JSON.stringify(out.slice(1).map(x => x.text)));\n")
         t.write_text(draw, encoding="utf-8")
-        r = subprocess.run([node, str(t)], capture_output=True, text=True)
+        r = subprocess.run([node, str(t)], capture_output=True, text=True, encoding="utf-8")
         drawn = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
         want = ["Canaan", "+ 2 more speakers…", "No name shown | narration, signs, system",
                 "Speaker not recorded | cutscenes and battle: the game does not say who speaks"]
@@ -4155,7 +4155,7 @@ out.locked = lockedEdits({translations: {'exe:a': {text: '*pucore=1'}, 'exe:b': 
 console.log(JSON.stringify(out));
 """)
         t.write_text(rules, encoding="utf-8")
-        r = subprocess.run([node, str(t)], capture_output=True, text=True)
+        r = subprocess.run([node, str(t)], capture_output=True, text=True, encoding="utf-8")
         got = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
         chk(got is not None, "the page rules run" + ("" if got is not None else ": " + r.stderr.strip()[:300]))
         if got is not None:
@@ -4199,7 +4199,7 @@ clearPreflightErrors();
 out.cleared = [S.checks.get('a'), S.checks.get('b'), pfAdded.size];
 console.log(JSON.stringify(out));
 """, encoding="utf-8")
-        r = subprocess.run([node, str(t)], capture_output=True, text=True)
+        r = subprocess.run([node, str(t)], capture_output=True, text=True, encoding="utf-8")
         got = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
         chk(got is not None, "the language badges and the whole-project check's bookkeeping run"
             + ("" if got is not None else ": " + r.stderr.strip()[:300]))
@@ -4233,7 +4233,7 @@ console.log(JSON.stringify(out));
               " S.headerIds.has('x'), startPictures('A').length, startPictures('B').length]));\n")
         t = Path(tmp) / "start.js"
         t.write_text(st, encoding="utf-8")
-        r = subprocess.run([node, str(t)], capture_output=True, text=True)
+        r = subprocess.run([node, str(t)], capture_output=True, text=True, encoding="utf-8")
         got = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
         want = ["yxz", "yxz", "y", ["A", "B"], True, False, 1, 0]
         chk(got == want, "Start of the game: rows in play order, a Yes/No row under both its screens, unknown ids "
